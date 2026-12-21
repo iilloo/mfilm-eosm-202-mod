@@ -3616,11 +3616,17 @@ static void hud_step()
     else if (canon_held)
     {
         int now = get_ms_clock();
+        int lv_shutting_down = (!lv && !display_idle() && DISPLAY_IS_ON &&
+                                !ui_running && !canon_menu_allowed &&
+                                !get_halfshutter_pressed() &&
+                                job_state_ready_to_take_pic() &&
+                                (now - last_shot_ms > 2500));
         if (!gone_since)
         {
             gone_since = now ? now : 1;
-            if (!visible) dbg("hud: ours gone, Canon's screen still held (lv %d idle %d on %d gui %d gs %d job %d half %d)",
-                lv, display_idle(), DISPLAY_IS_ON, CURRENT_GUI_MODE, gui_state, lens_info.job_state, get_halfshutter_pressed());
+            if (!visible && !lv_shutting_down)
+                dbg("hud: ours gone, Canon's screen still held (lv %d idle %d on %d gui %d gs %d job %d half %d)",
+                    lv, display_idle(), DISPLAY_IS_ON, CURRENT_GUI_MODE, gui_state, lens_info.job_state, get_halfshutter_pressed());
         }
         /* On power-off, clear our HUD to solid black and release Canon's front
          * buffer without forcing a stale LV redraw (0) so Canon's native LiveView
@@ -3650,16 +3656,18 @@ static void hud_step()
                 if (was_hidden && DISPLAY_IS_ON) bmp_on();
             }
         }
-        else if (!lv && (now - gone_since >= 150) && !get_halfshutter_pressed() &&
-                 job_state_ready_to_take_pic() && (now - last_shot_ms > 2500))
+        else if (!lv && (lv_shutting_down || (now - gone_since >= 150)) &&
+                 !get_halfshutter_pressed() && job_state_ready_to_take_pic() &&
+                 (now - last_shot_ms > 2500))
         {
-            /* LiveView genuinely stopped (power-off / sensor-cleaning): fill ONLY
-             * bmp_vram_real() with opaque COLOR_BLACK (2) to wipe any HUD/peaking
-             * remnants on the front buffer while preserving bmp_vram_idle() untouched
-             * — Canon already rendered its full Sensor Cleaning dialog (opaque black +
-             * static bottom-center text + icon) into idle VRAM during the 150ms hold.
-             * Release front buffer with (0) so Canon flips idle -> real cleanly. */
+            /* LiveView genuinely stopped (power-off / sensor-cleaning): when
+             * !lv && !display_idle() && DISPLAY_IS_ON, release IMMEDIATELY (0 ms,
+             * BEFORE dbg() SD I/O) — matching M-Film UI shutdown timing so Canon's
+             * initial Sensor Cleaning draw (full black + "传感器清洁" static text)
+             * is NEVER suppressed by a 150 ms WINSYS_BMP_DIRTY_BIT_NEG hold or
+             * overwritten after it draws. */
             int was_hidden = shot_bmp_hidden;
+            int held_ms = now - gone_since;
             shot_bmp_hidden = 0;
             shot_visible_since = 0;
             shot_reheld = 0;
@@ -3667,12 +3675,13 @@ static void hud_step()
             peaking_drawn = 0;
             peak_dirty_num = 0;
             fill_real_vram_black();
-            dbg("hud: Canon's screen given back after %d ms (left LV)", now - gone_since);
             canon_held = 0;
             gone_since = 0;
             vram_shown = 0;
             canon_gui_enable_front_buffer(0);
             if (was_hidden && DISPLAY_IS_ON) bmp_on();
+            dbg("hud: Canon's screen given back after %d ms (left LV%s)",
+                held_ms, lv_shutting_down ? ", immediate" : "");
         }
         else if (!DISPLAY_IS_ON && (now - gone_since >= 2500) &&
                  job_state_ready_to_take_pic() && (now - last_shot_ms > 2500))

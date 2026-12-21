@@ -1167,7 +1167,7 @@ static void eosm_icu_keys_step(void)
             {
                 /* Stepped backoff when Canon transiently bounces PROP_GUI_STATE 6 -> 0
                  * during early LV settle; never misclassify as retracted lens. */
-                int retry_ms = (icu_reject_streak >= 3) ? 1000 : 250;
+                int retry_ms = (icu_reject_streak >= 3) ? 1000 : (now < 6500 ? 600 : 250);
                 if (now - icu_unlock_last_req_ms >= retry_ms)
                 {
                     static int logged = 0;
@@ -2869,7 +2869,21 @@ const char *fos_port_lens_name()
 
 int fos_port_lens_ready()
 {
-    return shooting_screen();
+    static int ready_session = 0;
+    static int ready_since = 0;
+    int now = get_ms_clock();
+    if (ready_session != ui_lens_wait_start_ms)
+    {
+        ready_session = ui_lens_wait_start_ms;
+        ready_since = 0;
+    }
+    if (shooting_screen() && !filmroll_is_lv_err_dialog() && !lens_retract_icu_detected)
+    {
+        if (!ready_since) ready_since = now ? now : 1;
+        return (now - ready_since >= 500) ? 1 : 0;
+    }
+    ready_since = 0;
+    return 0;
 }
 
 /* M-Film's version (VERSION at the top of the repository; build_fork.sh writes fos_version.h) */
@@ -5303,40 +5317,66 @@ static void camera_ctrl_step()
  * Modes: 0 = Off, 1 = MF (pure MF or turning focus ring in AF+MF), 2 = Always.
  * Colours: 0 = Red, 1 = Yellow, 2 = Green, 3 = White. Sens: 0 = Low, 1 = Med, 2 = High.
  * Width:   0 = Thin (1px), 1 = Medium (2x2), 2 = Thick (3x3). */
-static void peaking_clear_buf(uint8_t *bv, int y0, int y1, uint8_t c1, uint8_t c2)
+#define PEAK_MAX_DIRTY 12000
+static uint32_t *peak_dirty_off = 0;
+static int peak_dirty_num = 0;
+static uint8_t peak_dirty_col = 0;
+static int peak_dirty_pw = 1;
+static uint8_t *peak_dirty_bv = 0;
+static int peak_x_lut[720];
+static int peak_x_lut_lw = 0;
+
+static void peaking_erase_dirty_on(uint8_t *bv, uint8_t col, int pw)
 {
-    if (!bv) return;
-    for (int y = y0; y < y1; y++)
+    if (!bv || !peak_dirty_off || peak_dirty_num <= 0) return;
+    for (int i = 0; i < peak_dirty_num; i++)
     {
-        uint8_t *row = bv + y * BMPPITCH;
-        for (int x = 6; x < 716; x++)
-            if (row[x] == c1 || row[x] == c2) row[x] = 0;
+        uint8_t *p = bv + peak_dirty_off[i];
+        if (p[0] == col) p[0] = 0;
+        if (pw >= 2)
+        {
+            if (p[1] == col) p[1] = 0;
+            uint8_t *p1 = p + BMPPITCH;
+            if (p1[0] == col) p1[0] = 0;
+            if (p1[1] == col) p1[1] = 0;
+            if (pw >= 3)
+            {
+                if (p[2] == col) p[2] = 0;
+                if (p1[2] == col) p1[2] = 0;
+                uint8_t *p2 = p1 + BMPPITCH;
+                if (p2[0] == col) p2[0] = 0;
+                if (p2[1] == col) p2[1] = 0;
+                if (p2[2] == col) p2[2] = 0;
+            }
+        }
     }
 }
 
-static void peaking_clear_rect(uint8_t *bv, int y0, int y1, uint8_t c1, uint8_t c2)
+static void peaking_erase_dirty(uint8_t *cur_bv)
 {
-    peaking_clear_buf(bv, y0, y1, c1, c2);
-    uint8_t *idle = bmp_vram_idle();
-    if (idle && idle != bv)
-        peaking_clear_buf(idle, y0, y1, c1, c2);
+    if (peak_dirty_num <= 0) return;
+    uint8_t col = peak_dirty_col;
+    int pw = peak_dirty_pw;
+    if (peak_dirty_bv)
+        peaking_erase_dirty_on(peak_dirty_bv, col, pw);
+    if (cur_bv && cur_bv != peak_dirty_bv)
+        peaking_erase_dirty_on(cur_bv, col, pw);
+    peak_dirty_num = 0;
 }
 
 static void peaking_step(int now)
 {
-    static int last_fdist = -1, last_max_y = 435;
-    static int adapt_thr = 46, last_sens = -1, last_width = -1;
-    static uint8_t last_pcol = 0;
+    static int last_fdist = -1;
+    static int adapt_thr = 42, thr_inc = 1, prev_thr_dir = 0, last_sens = -1;
     int fdist = lens_info.focus_dist;
     if (last_fdist >= 0 && fdist != last_fdist && lv_focus_status != 3)
         mf_ring_until = now + 2500;
     last_fdist = fdist;
 
-    /* Include half-shutter & active AF in `active` so peaking immediately wipes
-     * clean when focusing instead of freezing stale ghost dots in VRAM. */
+    /* Always mode stays live before, during, and after AF lock (only pausing on
+     * UI, Canon menu, sleep, or actual shutter capture blackout). */
     int active = (!ui_running && !canon_menu_allowed && !ml_shutdown_requested &&
                   !wake_from_sleep && job_state_ready_to_take_pic() &&
-                  !get_halfshutter_pressed() && lv_focus_status != 3 &&
                   DISPLAY_IS_ON && lv && display_idle() && !film_movie_mode());
     int want = 0;
     if (active && peaking_mode == 2)
@@ -5345,7 +5385,7 @@ static void peaking_step(int now)
     {
         if (is_manual_focus() || focus_mode_pref == 1)
             want = 1;
-        else if (focus_mode_pref == 2 && lv_focus_status != 3 && now - mf_ring_until < 0)
+        else if (focus_mode_pref == 2 && !get_halfshutter_pressed() && lv_focus_status != 3 && now - mf_ring_until < 0)
             want = 1;
     }
 
@@ -5353,16 +5393,17 @@ static void peaking_step(int now)
     if (!bv) return;
     int sens = COERCE(peaking_sens, 0, 2);
     int pw = COERCE(peaking_width, 0, 2) + 1;   /* 1 = 1x1, 2 = 2x2, 3 = 3x3 */
-    /* Noise-resistant adaptive threshold with higher floor so dark ISO 500+
-     * shadows stay clean while genuinely crisp in-focus edges pop cleanly. */
-    static const int floor_tbl[3] = { 56, 40, 28 };
-    static const int target_hits_tbl[3] = { 220, 420, 720 };
+    /* Magic Lantern zebra.c percentile adaptive thresholds (in 0.1% units) + noise floor:
+     * Low = 0.6%, Med = 1.4%, High = 2.8% sharpest D2xy Laplacian pixels. */
+    static const int floor_tbl[3] = { 38, 26, 18 };
+    static const int pthr_tbl[3]  = {  6, 14, 28 };
     if (sens != last_sens)
     {
-        adapt_thr = floor_tbl[sens] + 8;
+        adapt_thr = floor_tbl[sens] + 10;
+        thr_inc = 1;
+        prev_thr_dir = 0;
         last_sens = sens;
     }
-    int thresh = adapt_thr;
     uint8_t pcol = (peaking_color == 1) ? hud_pal.yellow
                  : (peaking_color == 2) ? hud_pal.green
                  : (peaking_color == 3) ? hud_pal.white
@@ -5370,34 +5411,48 @@ static void peaking_step(int now)
 
     if (!want)
     {
-        if (peaking_drawn)
+        if (peaking_drawn || peak_dirty_num > 0)
         {
-            uint8_t old_c = last_pcol ? last_pcol : pcol;
+            peaking_erase_dirty(bv);
             peaking_drawn = 0;
-            peaking_clear_rect(bv, 45, 438, old_c, pcol);
             hud_dirty = 1;
         }
         return;
     }
 
-    struct vram_info *lv_v = get_yuv422_vram();
-    if (!lv_v || !lv_v->vram || lv_v->width < 320 || lv_v->height < 240) return;
-    /* Read DMA-updated LiveView YUV uncached so ARM D-Cache never serves stale frames. */
-    const uint8_t *yuv = (const uint8_t *) UNCACHEABLE(lv_v->vram);
-    int lw = lv_v->width, lh = lv_v->height, lp = lv_v->pitch;
-    int max_x = (roll_loaded && hud_style == FOS_HUD_CLASSIC) ? 648 : 711;
-    int max_y = qmenu_open ? 348 : (roll_loaded && hud_style == FOS_HUD_CLASSIC ? 429 : 435);
-    uint8_t old_c = last_pcol ? last_pcol : pcol;
-
-    /* If peaking shrank (e.g. Q.MENU opened) or thickness got thinner, wipe stale sub-pixels */
-    if (peaking_drawn && (max_y < last_max_y || pw < last_width))
+    if (!peak_dirty_off)
     {
-        int y_wipe0 = (pw < last_width) ? 45 : max_y;
-        int y_wipe1 = (last_max_y + 3 <= 438) ? (last_max_y + 3) : 438;
-        peaking_clear_rect(bv, y_wipe0, y_wipe1, old_c, pcol);
+        peak_dirty_off = malloc(PEAK_MAX_DIRTY * sizeof(uint32_t));
+        if (!peak_dirty_off) return;
     }
 
-    /* Protect single-point AF box rect so same-color peaking never punches holes in it */
+    struct vram_info *lv_v = get_yuv422_vram();
+    if (!lv_v || !lv_v->vram || lv_v->width < 320 || lv_v->height < 240) return;
+    /* Match Magic Lantern zebra.c: read completed LiveView display buffer via CACHEABLE
+     * for fast, tear-free 2x2 scanning (falling back to lv_v->vram if unavailable). */
+    uint32_t disp_addr = (uint32_t) YUV422_LV_BUFFER_DISPLAY_ADDR;
+    const uint8_t *yuv = (const uint8_t *) (disp_addr ? CACHEABLE(disp_addr) : CACHEABLE(lv_v->vram));
+    int lw = lv_v->width, lh = lv_v->height, lp = lv_v->pitch;
+    if (lw != peak_x_lut_lw)
+    {
+        int lx_max = lw - 2;
+        for (int x = 0; x < 720; x++)
+        {
+            int lx = (x * lw) / 720;
+            if (lx < 1) lx = 1;
+            else if (lx > lx_max) lx = lx_max;
+            peak_x_lut[x] = (lx << 1) + 1;
+        }
+        peak_x_lut_lw = lw;
+    }
+
+    /* Erase ONLY previously drawn dirty pixels (~30x less VRAM traffic, zero flicker). */
+    peaking_erase_dirty(bv);
+
+    int max_x = (roll_loaded && hud_style == FOS_HUD_CLASSIC) ? 648 : 712;
+    int max_y = qmenu_open ? 348 : (roll_loaded && hud_style == FOS_HUD_CLASSIC ? 429 : 434);
+
+    /* Protect single-point AF box rect so peaking never collides with white/green/red AF box */
     int afx = af_box_x, afy = af_box_y;
     af_box_clamp(&afx, &afy);
     int afsz = COERCE(af_box_size, 0, 4);
@@ -5406,66 +5461,90 @@ static void peaking_step(int now)
     int af_y0 = afy - af_box_h_px[afsz] / 2 - 14;
     int af_y1 = afy + af_box_h_px[afsz] / 2 + 14;
 
-    /* 3x3 grid + 2-pixel span gradient + dark-shadow penalty: suppresses single-pixel
-     * high-ISO grain while tracking real in-focus edges smoothly. */
-    int dx_fp = (3 * lw << 10) / 720;
-    int x0_fp = (6 * lw << 10) / 720;
-    int lx_max = lw - 3;
-    int hits = 0;
-    for (int y = 45; y < max_y; y += 3)
+    /* Magic Lantern native peak_d2xy (2nd-derivative Laplacian) + filter_edges
+     * (1st-derivative suppression) + gentle dark-shadow floor on a crisp 2x2 grid. */
+    int thresh = adapt_thr;
+    int n_over = 0;
+    int n_total = ((max_y - 44) / 2) * ((max_x - 6) / 2);
+    if (n_total < 1) n_total = 1;
+    int dirty = 0;
+    for (int y = 44; y < max_y; y += 2)
     {
         int ly = (y * lh) / 480;
-        if (ly < 2) ly = 2;
-        if (ly > lh - 3) ly = lh - 3;
+        if (ly < 1) ly = 1;
+        if (ly > lh - 2) ly = lh - 2;
         const uint8_t *yr = yuv + ly * lp;
-        const uint8_t *yu = yuv + (ly - 2) * lp;
-        const uint8_t *yd = yuv + (ly + 2) * lp;
-        uint8_t *br0 = bv + y * BMPPITCH;
+        const uint8_t *yu = yr - lp;
+        const uint8_t *yd = yr + lp;
+        uint32_t row_off = (uint32_t) (y * BMPPITCH);
+        uint8_t *br0 = bv + row_off;
         uint8_t *br1 = (pw >= 2) ? (br0 + BMPPITCH) : 0;
         uint8_t *br2 = (pw >= 3) ? (br1 + BMPPITCH) : 0;
-        int lx_fp = x0_fp;
-        for (int x = 6; x < max_x; x += 3, lx_fp += dx_fp)
+        int in_af_y = (y + 2 >= af_y0 && y <= af_y1);
+        for (int x = 6; x < max_x; x += 2)
         {
-            if (y + 2 >= af_y0 && y <= af_y1 && x + 2 >= af_x0 && x <= af_x1) continue;
-            uint8_t cur = br0[x];
-            if (cur != 0 && cur != pcol && cur != old_c) continue;  /* preserve HUD/AF/Q.MENU */
-            int lx = lx_fp >> 10;
-            if (lx < 2) lx = 2;
-            else if (lx > lx_max) lx = lx_max;
-            int lx2 = lx << 1;
-            int yc = (int) yr[lx2 + 1];
-            int gx = (int) yr[lx2 + 5] - (int) yr[lx2 - 3];
-            int gy = (int) yd[lx2 + 1] - (int) yu[lx2 + 1];
-            int edge = (gx < 0 ? -gx : gx) + (gy < 0 ? -gy : gy);
-            int eff_thr = (yc < 28) ? (thresh + ((28 - yc) << 1)) : thresh;
-            uint8_t val = (edge >= eff_thr) ? pcol : 0;
-            if (val) hits++;
-            br0[x] = val;
+            if (in_af_y && x + 2 >= af_x0 && x <= af_x1) continue;
+            if (br0[x] != 0) continue;  /* preserve HUD/AF/Q.MENU */
+            int ox = peak_x_lut[x];
+            int yc = (int) yr[ox];
+            int xl = (int) yr[ox - 2];
+            int xr = (int) yr[ox + 2];
+            int yuv_u = (int) yu[ox];
+            int yuv_d = (int) yd[ox];
+            int d2 = (yc << 2) - xl - xr - yuv_u - yuv_d;
+            int e = (d2 < 0) ? -d2 : d2;
+            if (e < thresh) continue;
+            /* ML filter_edges: suppress false positives on blurry high-contrast borders */
+            int d1x = xr - xl; if (d1x < 0) d1x = -d1x;
+            int d1y = yuv_d - yuv_u; if (d1y < 0) d1y = -d1y;
+            int d1 = (d1x > d1y) ? d1x : d1y;
+            e -= (d1 >> 2);
+            int eff_thr = (yc < 22) ? (thresh + ((22 - yc) << 1)) : thresh;
+            if (e < eff_thr) continue;
+
+            n_over++;
+            if (dirty >= PEAK_MAX_DIRTY) continue;
+            peak_dirty_off[dirty++] = row_off + (uint32_t) x;
+            br0[x] = pcol;
             if (pw >= 2)
             {
-                if (br0[x + 1] == 0 || br0[x + 1] == pcol || br0[x + 1] == old_c) br0[x + 1] = val;
-                if (br1[x]     == 0 || br1[x]     == pcol || br1[x]     == old_c) br1[x]     = val;
-                if (br1[x + 1] == 0 || br1[x + 1] == pcol || br1[x + 1] == old_c) br1[x + 1] = val;
+                if (br0[x + 1] == 0) br0[x + 1] = pcol;
+                if (br1[x]     == 0) br1[x]     = pcol;
+                if (br1[x + 1] == 0) br1[x + 1] = pcol;
                 if (pw >= 3)
                 {
-                    if (br0[x + 2] == 0 || br0[x + 2] == pcol || br0[x + 2] == old_c) br0[x + 2] = val;
-                    if (br1[x + 2] == 0 || br1[x + 2] == pcol || br1[x + 2] == old_c) br1[x + 2] = val;
-                    if (br2[x]     == 0 || br2[x]     == pcol || br2[x]     == old_c) br2[x]     = val;
-                    if (br2[x + 1] == 0 || br2[x + 1] == pcol || br2[x + 1] == old_c) br2[x + 1] = val;
-                    if (br2[x + 2] == 0 || br2[x + 2] == pcol || br2[x + 2] == old_c) br2[x + 2] = val;
+                    if (br0[x + 2] == 0) br0[x + 2] = pcol;
+                    if (br1[x + 2] == 0) br1[x + 2] = pcol;
+                    if (br2[x]     == 0) br2[x]     = pcol;
+                    if (br2[x + 1] == 0) br2[x + 1] = pcol;
+                    if (br2[x + 2] == 0) br2[x + 2] = pcol;
                 }
             }
         }
     }
-    int target = target_hits_tbl[sens];
-    if (hits > (target * 5) / 4)
-        adapt_thr = MIN(adapt_thr + (hits > target * 2 ? 6 : 2), 220);
-    else if (hits > 40 && hits < (target * 3) / 4)
-        adapt_thr = MAX(adapt_thr - 2, floor_tbl[sens]);
+    peak_dirty_num = dirty;
+    peak_dirty_col = pcol;
+    peak_dirty_pw = pw;
+    peak_dirty_bv = bv;
 
-    last_pcol = pcol;
-    last_max_y = max_y;
-    last_width = pw;
+    /* Magic Lantern percentile threshold controller (with stepped acceleration) */
+    int permille = (n_over * 1000) / n_total;
+    int target_pm = pthr_tbl[sens];
+    int dir = 0;
+    if (permille > target_pm) dir = 1;
+    else if (permille < (target_pm * 2) / 3 && n_over > 15) dir = -1;
+    if (dir != 0)
+    {
+        if (dir == prev_thr_dir) thr_inc = MIN(thr_inc + 1, 4);
+        else thr_inc = 1;
+        adapt_thr = COERCE(adapt_thr + dir * thr_inc, floor_tbl[sens], 240);
+        prev_thr_dir = dir;
+    }
+    else
+    {
+        prev_thr_dir = 0;
+        thr_inc = 1;
+    }
     peaking_drawn = 1;
 }
 

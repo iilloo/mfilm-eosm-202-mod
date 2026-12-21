@@ -1524,3 +1524,6 @@ Peaking style
 
 Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
 لون حاد: حواف ملونة دقيقة. لايكا أبيض وأسود: عرض أحادي مع ذروة ملونة.
+
+Low battery - please power off
+البطارية منخفضة - يرجى إيقاف التشغيل

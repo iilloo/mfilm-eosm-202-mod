@@ -1524,3 +1524,6 @@ Styl peakingu
 
 Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
 Ostry kolor: precyzyjny kolorowy kontur. Leica Cz/B: czarno-biały LiveView z kolorowym peakingiem.
+
+Low battery - please power off
+Słaba bateria - wyłącz aparat

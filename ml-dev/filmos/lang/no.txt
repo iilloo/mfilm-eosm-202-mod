@@ -1524,3 +1524,6 @@ Peaking-stil
 
 Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
 Skarp farge: fin fargekontur. Leica S/H: svart-hvitt LiveView med fargepeaking.
+
+Low battery - please power off
+Lavt batteri - slå av kameraet

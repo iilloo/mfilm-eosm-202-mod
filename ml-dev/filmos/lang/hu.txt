@@ -1524,3 +1524,6 @@ Peaking stílus
 
 Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
 Éles szín: finom színes kontúr. Leica FF: fekete-fehér LiveView színes peakinggel.
+
+Low battery - please power off
+Alacsony akku - kérjük kapcsolja ki

@@ -11,6 +11,7 @@
  */
 
 #include "fos.h"
+#include "fos_lang.h"
 
 #define W        720
 #define H        480
@@ -363,27 +364,32 @@ static int iso_readout(int x, int base, const struct fos_hud *h, const struct fo
     return w;
 }
 
-/* top-center pill for AF adjust mode or brief viewfinder notifications */
+/* top-center pill for AF adjust mode, low-battery warning, or brief viewfinder notifications */
 static void hud_banner(const struct fos_hud *h, const struct fos_hud_palette *p, int view_w)
 {
     if (org_y >= 40) return;
+    int low_batt_msg = 0;
     const char *msg = (h->banner && h->banner[0]) ? h->banner :
-                      h->af_adjust ? "AF: ARROWS MOVE / WHEEL SIZE / SET CENTER" : 0;
+                      h->af_adjust ? "AF: ARROWS MOVE / WHEEL SIZE / SET CENTER" :
+                      h->low_batt ? (low_batt_msg = 1, /* i18n: xs */ T("Low battery - please power off")) : 0;
     if (!msg) return;
-    int tw = fos_text_w(&fos_font_xs, msg, 16);
+    int track = 16;
+    for (const unsigned char *s = (const unsigned char *) msg; *s; s++)
+        if (*s >= 0x80) { track = 0; break; }
+    int tw = fos_text_w(&fos_font_xs, msg, track);
     int pw = tw + 24;
     if (pw > view_w - 24) pw = view_w - 24;
     int px = (view_w - pw) / 2, py = 12, ph = 24;
-    uint8_t border = h->af_adjust ? p->yellow : p->gray[50];
+    uint8_t border = low_batt_msg ? p->red : h->af_adjust ? p->yellow : p->gray[50];
     fill(px, py, pw, ph, p->black);
     fill(px, py, pw, 1, border);
     fill(px, py + ph - 1, pw, 1, border);
     fill(px, py, 1, ph, border);
     fill(px + pw - 1, py, 1, ph, border);
-    if (h->af_adjust)
-        text_color(&fos_font_xs, px + (pw - tw) / 2, py + 16, msg, p->yellow, p->gray[55], 16);
+    if (low_batt_msg || h->af_adjust)
+        text_color(&fos_font_xs, px + (pw - tw) / 2, py + 16, msg, p->yellow, p->gray[55], track);
     else
-        text_gray(&fos_font_xs, px + (pw - tw) / 2, py + 16, msg, 92, 16);
+        text_gray(&fos_font_xs, px + (pw - tw) / 2, py + 16, msg, 92, track);
 }
 
 /* Panasonic Lumix-style viewfinder Quick Menu (SET button): 7 compact tiles

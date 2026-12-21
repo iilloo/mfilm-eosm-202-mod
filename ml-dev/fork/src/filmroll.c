@@ -215,7 +215,7 @@ static void af_box_clamp(int *x, int *y)
     *y = COERCE(*y, hh, max_y - hh);
 }
 
-static char hud_banner_msg[64];
+static char hud_banner_msg[96];
 static volatile int hud_banner_until = 0;
 static volatile int hud_banner_seq = 0;
 
@@ -863,7 +863,7 @@ static uint8_t photo_pal[FOS_PRINT_COLOURS][3];
 
 static void palette_ours()
 {
-    if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen))) return;
+    if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen))) return;
     /* Canon's white tells the opacity and where white sits in luma
      * (its own conversion puts it at 235, not 255) */
     uint32_t white = LCD_Palette[3 * COLOR_WHITE + 2];
@@ -1245,12 +1245,12 @@ static void peaking_bw_set(int enable)
     }
     else if (peaking_bw_active)
     {
-        if (lv && !lens_info.job_state)
+        if (!lens_info.job_state)
         {
-            if (ml_shutdown_requested)
-                EngDrvOut(0xC0F140c4, 0x8080);
-            else
+            if (lv && !ml_shutdown_requested)
                 EngDrvOutLV(0xC0F140c4, 0x8080);
+            else
+                EngDrvOut(0xC0F140c4, 0x8080);
         }
         peaking_bw_active = 0;
     }
@@ -1385,13 +1385,21 @@ static void film_ui_open(int chained)
         shooting_mode, lens_info.raw_iso, lens_info.iso, iso_lock, lv_af_system);
 }
 
+static void peaking_erase_dirty(uint8_t *cur_bv);
+
 static void fill_both_vram_black(void)
 {
+    uint8_t *cur  = bmp_vram();
     uint8_t *real = bmp_vram_real();
     uint8_t *idle = bmp_vram_idle();
     BMP_LOCK(
         bmp_fill(COLOR_BLACK, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT);
-        if (idle && idle != real)
+        if (real && real != cur)
+        {
+            for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y++)
+                memset(real + BMP_W_MINUS + y * BMPPITCH, COLOR_BLACK, BMP_TOTAL_WIDTH);
+        }
+        if (idle && idle != real && idle != cur)
         {
             for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y++)
                 memset(idle + BMP_W_MINUS + y * BMPPITCH, COLOR_BLACK, BMP_TOTAL_WIDTH);
@@ -1401,16 +1409,22 @@ static void fill_both_vram_black(void)
 
 static void clear_both_vram_empty(void)
 {
-    clrscr();
+    uint8_t *cur  = bmp_vram();
     uint8_t *real = bmp_vram_real();
     uint8_t *idle = bmp_vram_idle();
-    if (idle && idle != real)
-    {
-        BMP_LOCK(
+    BMP_LOCK(
+        bmp_fill(0, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT);
+        if (real && real != cur)
+        {
+            for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y++)
+                memset(real + BMP_W_MINUS + y * BMPPITCH, 0, BMP_TOTAL_WIDTH);
+        }
+        if (idle && idle != real && idle != cur)
+        {
             for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y++)
                 memset(idle + BMP_W_MINUS + y * BMPPITCH, 0, BMP_TOTAL_WIDTH);
-        )
-    }
+        }
+    )
 }
 
 static volatile int shot_bmp_hidden = 0; /* BMP overlay hidden during post-shot return to LV */
@@ -1425,8 +1439,6 @@ static void filmroll_shutdown_cleanup(void)
     if (shutdown_cleaned) return;
     shutdown_cleaned = 1;
     peaking_bw_set(0);
-    peaking_drawn = 0;
-    peak_dirty_num = 0;
     lens_retract_icu_detected = 0;
     boot_black_locked = 0;
 #if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
@@ -1438,19 +1450,30 @@ static void filmroll_shutdown_cleanup(void)
         /* Power-off from M-Film UI / Playback: lock black palette and fill BOTH
          * VRAM buffers with opaque COLOR_BLACK (2) BEFORE restoring Canon's
          * palette so M-Film's custom indices NEVER flash green on Sensor Cleaning. */
+        peaking_drawn = 0;
+        peak_dirty_num = 0;
         palette_black();
         fill_both_vram_black();
         palette_canon();
         canon_gui_enable_front_buffer(0);
     }
+    else if (canon_gui_front_buffer_disabled())
+    {
+        /* Power-off while we still hold Canon's front buffer (before hud_step left LV):
+         * wipe both VRAM buffers cleanly BEFORE handing the screen back to Canon. */
+        peaking_drawn = 0;
+        peak_dirty_num = 0;
+        clear_both_vram_empty();
+        canon_gui_enable_front_buffer(0);
+    }
     else
     {
-        /* Power-off from LiveView: unconditionally clear BOTH VRAM buffers to
-         * transparent COLOR_EMPTY (0) so zero red peaking dots or HUD pixels can
-         * ever leak onto Canon's black Sensor Cleaning screen. */
-        clear_both_vram_empty();
-        if (canon_gui_front_buffer_disabled())
-            canon_gui_enable_front_buffer(0);
+        /* Canon ALREADY owns the front buffer and may already be drawing Sensor Cleaning.
+         * NEVER call clear_both_vram_empty() here (that would erase Sensor Cleaning!);
+         * only erase any remaining peaking pixels if peaking was drawn without HUD hold. */
+        if (peak_dirty_num > 0)
+            peaking_erase_dirty(bmp_vram());
+        peaking_drawn = 0;
     }
 }
 
@@ -1459,6 +1482,7 @@ static void filmroll_shutdown_cleanup(void)
  * under solid hardware black (never flashing Canon's native lens dialog). */
 static int film_ui_close()
 {
+    photo_mode = 0;
     if (ml_shutdown_requested || filmroll_lv_stop_seen || (!lv && !DISPLAY_IS_ON))
     {
         /* Power-off / display-off exit from M-Film UI or Playback (even when
@@ -2058,7 +2082,7 @@ static void ui_overdrawn_check(int at_once)
 
 void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
 {
-    if (ml_shutdown_requested || shutdown_cleaned || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
+    if (ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
         return;
     uint8_t *vram = bmp_vram_real();
     if (!vram || !DISPLAY_IS_ON)
@@ -2080,7 +2104,7 @@ void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
     uint8_t line[FOS_W] __attribute__((aligned(4)));
     for (int y = y0; y < y1; y++)
     {
-        if (ml_shutdown_requested || shutdown_cleaned || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
+        if (ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
             return;
         const uint8_t *src = rows + (y - y0) * pitch;
         uint8_t *dst = vram + y * BMPPITCH;
@@ -2136,7 +2160,7 @@ void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
 
 void fos_port_palette()
 {
-    if (ml_shutdown_requested || shutdown_cleaned || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
+    if (ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
         return;
     /* once: Canon's own entries, to check the colour conversion against */
     static int logged = 0;
@@ -2158,7 +2182,7 @@ void fos_port_palette()
 
 void fos_port_fade(int k)
 {
-    if (ml_shutdown_requested || shutdown_cleaned || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
+    if (ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
         return;
     photo_mode = 0;
     ui_fade_k = COERCE(k, 0, 256);
@@ -2168,7 +2192,7 @@ void fos_port_fade(int k)
 
 void fos_port_photo(const uint8_t (*pal)[3], int n, int k)
 {
-    if (ml_shutdown_requested || shutdown_cleaned || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
+    if (ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
         return;
     photo_n = COERCE(n, 0, FOS_PRINT_COLOURS);
     memcpy(photo_pal, pal, photo_n * 3);
@@ -2969,12 +2993,9 @@ int fos_port_battery(int *exact)
     return bars <= 0 ? 5 : bars == 1 ? 30 : 100;
 }
 
-/* Low-battery (bars == 0) 60s warning countdown + safe config save (non-destructive) */
+/* Low-battery (bars == 0): direct localized power-off prompt (no countdown) + safe config save */
 static int low_batt_since = 0;
-static int low_batt_deadline = 0;
-static int low_batt_last_sec = -1;
-static int low_batt_expired = 0;
-static int low_batt_warn_ms = 0;
+static int low_batt_warned = 0;
 
 static void low_batt_step(int now)
 {
@@ -2982,61 +3003,28 @@ static void low_batt_step(int now)
         return;
     if (battery_level_bars <= 0)
     {
-        if (!low_batt_expired)
+        if (!low_batt_warned)
         {
             if (!low_batt_since) low_batt_since = now ? now : 1;
-            if (!low_batt_deadline && (now - low_batt_since >= 2000))
+            if (now - low_batt_since >= 2000)
             {
-                low_batt_deadline = now + 60000;
-                low_batt_last_sec = -1;
-                dbg("battery: bars=0 sustained 2s -> saving config & arming 60s low-batt warning");
-                config_save();
-            }
-        }
-        if (low_batt_deadline)
-        {
-            int rem_ms = low_batt_deadline - now;
-            if (rem_ms <= 0)
-            {
-                low_batt_expired = 1;
-                low_batt_deadline = 0;
-                low_batt_warn_ms = now;
-                dbg("battery: 60s low-batt countdown expired (bars=%d) -> saving config & permitting powersave", battery_level_bars);
+                low_batt_warned = 1;
+                dbg("battery: bars=0 sustained 2s -> saving config, permitting powersave & showing power-off prompt");
                 config_save();
                 powersave_permit();
-                hud_set_banner("LOW BATTERY - PLEASE POWER OFF NOW", 2500);
-                hud_fast_dirty = 1;
-                return;
+                hud_dirty = 1;
             }
-            int rem_s = (rem_ms + 999) / 1000;
-            if (rem_s != low_batt_last_sec)
-            {
-                low_batt_last_sec = rem_s;
-                char bmsg[48];
-                snprintf(bmsg, sizeof(bmsg), "LOW BATTERY - POWER OFF IN %ds", rem_s);
-                hud_set_banner(bmsg, 2000);
-                hud_fast_dirty = 1;
-            }
-        }
-        else if (low_batt_expired && (now - low_batt_warn_ms >= 1500))
-        {
-            low_batt_warn_ms = now;
-            hud_set_banner("LOW BATTERY - PLEASE POWER OFF NOW", 2500);
-            hud_fast_dirty = 1;
         }
     }
     else
     {
-        if (low_batt_deadline || low_batt_expired)
+        if (low_batt_warned)
         {
             dbg("battery: recovered bars=%d -> low-batt warning cleared", battery_level_bars);
-            hud_set_banner(0, 0);
+            hud_dirty = 1;
         }
         low_batt_since = 0;
-        low_batt_deadline = 0;
-        low_batt_last_sec = -1;
-        low_batt_expired = 0;
-        low_batt_warn_ms = 0;
+        low_batt_warned = 0;
     }
 }
 
@@ -3334,6 +3322,7 @@ static void hud_draw(int lit, int blink, int plate, int all, int only_stale, uin
         h.banner = hud_banner_msg;
     else if (h.shoot_mode < 0 && !af_adjust_mode)
         h.banner = "SWITCH TOP DIAL TO PHOTO MODE (Av / M ONLY)";
+    h.low_batt = low_batt_warned ? 1 : 0;
     h.style = COERCE(hud_style, 0, FOS_HUD_STYLES - 1);
     h.flash = now - leds_until < 0;
     h.batt = hud_batt ? fos_port_battery(&h.batt_exact) : -1;
@@ -3640,13 +3629,18 @@ static void hud_step()
         else if (!lv && (now - gone_since >= 150) && !get_halfshutter_pressed() &&
                  job_state_ready_to_take_pic() && (now - last_shot_ms > 2500))
         {
-            /* LiveView genuinely stopped (power-off / sensor-cleaning): release
-             * front buffer immediately (0 = no stale LV redraw) instead of holding
-             * for 2500 ms so Canon's sensor-cleaning UI is never blocked. */
+            /* LiveView genuinely stopped (power-off / sensor-cleaning): wipe our HUD
+             * and focus-peaking pixels from BOTH VRAM buffers BEFORE releasing Canon's
+             * front buffer (0 = no stale LV redraw) so Canon's sensor-cleaning UI starts
+             * on a spotless canvas and is never overwritten later by shutdown cleanup. */
             int was_hidden = shot_bmp_hidden;
             shot_bmp_hidden = 0;
             shot_visible_since = 0;
             shot_reheld = 0;
+            peaking_bw_set(0);
+            peaking_drawn = 0;
+            peak_dirty_num = 0;
+            clear_both_vram_empty();
             dbg("hud: Canon's screen given back after %d ms (left LV)", now - gone_since);
             canon_held = 0;
             gone_since = 0;
@@ -3763,7 +3757,7 @@ static void hud_step()
                    ^ ((hud_shoot_mode_code() & 3) << 9) ^ (iso_lock << 27) ^ ((batt & 0x7F) << 20);
     int sig_af     = afx | (afy << 10) | (afsz << 20) | ((af_adjust_mode ? 1 : 0) << 23) | (afst << 24);
     int sig_banner = (banner_on ? 1 : 0) | ((af_adjust_mode ? 1 : 0) << 1) | ((hud_shoot_mode_code() < 0 ? 1 : 0) << 2)
-                   | ((hud_banner_seq & 0xFFFF) << 4);
+                   | ((low_batt_warned ? 1 : 0) << 3) | ((hud_banner_seq & 0xFFFF) << 4);
     int sig_qmenu  = (qmenu_open ? 1 : 0) | ((COERCE(qmenu_sel, 0, 6)) << 1)
                    | ((COERCE(metering_pref, 0, 3)) << 4) | ((COERCE(iso_lock, 0, 2)) << 6)
                    | ((expsim_get() > 0 ? 1 : 0) << 8) | ((hud_shoot_mode_code() & 3) << 9)
@@ -3913,10 +3907,16 @@ static int ui_key(struct event *event, int key)
     {
         case MODULE_KEY_PRESS_HALFSHUTTER:
         case MODULE_KEY_PRESS_FULLSHUTTER:
-            ui_abort = 1;               /* exit M-Film UI cleanly first so Canon doesn't race GUIMODE_ML_MENU */
-            return 0;
         case MODULE_KEY_REC:
-            ui_abort = 1;               /* back to the viewfinder without triggering Canon movie rec */
+            ui_abort = 1;
+            if (DISPLAY_IS_ON && !ml_shutdown_requested)
+            {
+                /* Lock hardware palette to opaque black IMMEDIATELY before Canon's ICU
+                 * switches GUIMODE_ML_MENU (93) -> 0 and reloads Canon's default palette
+                 * over Prints' 256-color photo pixels (prevents garbled screen). */
+                palette_black();
+                canon_gui_disable_front_buffer();
+            }
             return 0;
         case MODULE_KEY_UNPRESS_HALFSHUTTER:
         case MODULE_KEY_UNPRESS_FULLSHUTTER:
@@ -5034,18 +5034,38 @@ static void canon_guard_step()
         MEM(JUDGE_BOTTOM_INFO_DISP_TIMER_STATE) = 0;
 #endif
 
-    /* When M-Film UI is NOT running (!ui_running), ANY non-zero Canon GUI mode —
-     * INCLUDING mode 93 (Canon's exposure compensation overlay!) — must be dismissed immediately. */
+    /* When M-Film UI is NOT running (!ui_running), dismiss any unexpected non-zero
+     * Canon GUI mode once half-shutter is released, with backoff so a stuck mode
+     * can never trigger an SD-card log storm or stall filmroll_task. */
     static int last_dismiss = 0;
-    if (lv && CURRENT_GUI_MODE != 0 && job_state_ready_to_take_pic() &&
-        (!get_halfshutter_pressed() || CURRENT_GUI_MODE == GUIMODE_ML_MENU) &&
-        now - last_dismiss > 150)
+    static int dismiss_fails = 0;
+    static int last_dismiss_mode = 0;
+    int cur_gui = CURRENT_GUI_MODE;
+    if (cur_gui == 0)
     {
-        last_dismiss = now;
-        dbg("lockdown: dismissing unexpected Canon GUI mode %d", CURRENT_GUI_MODE);
-        SetGUIRequestMode(0);
-        hud_all_stale();
-        hud_dirty = 1;
+        dismiss_fails = 0;
+        last_dismiss_mode = 0;
+    }
+    else if (lv && job_state_ready_to_take_pic() && !get_halfshutter_pressed())
+    {
+        if (cur_gui != last_dismiss_mode)
+        {
+            last_dismiss_mode = cur_gui;
+            dismiss_fails = 0;
+        }
+        int interval = (dismiss_fails >= 3) ? 1000 : 150;
+        if (now - last_dismiss > interval)
+        {
+            last_dismiss = now;
+            if (dismiss_fails == 0)
+                dbg("lockdown: dismissing unexpected Canon GUI mode %d", cur_gui);
+            else if (dismiss_fails == 3)
+                dbg("lockdown: Canon GUI mode %d still stuck after 3 tries -> backing off", cur_gui);
+            dismiss_fails++;
+            SetGUIRequestMode(0);
+            hud_all_stale();
+            hud_dirty = 1;
+        }
     }
 
     /* Self-heal if LiveView preview is genuinely stuck with display_idle()==0.
@@ -5448,10 +5468,13 @@ static void peaking_erase_dirty(uint8_t *cur_bv)
     uint8_t hi = peak_dirty_col_hi;
     uint8_t lo = peak_dirty_col_lo;
     int pw = peak_dirty_pw;
+    uint8_t *idle = bmp_vram_idle();
     if (peak_dirty_bv)
         peaking_erase_dirty_on(peak_dirty_bv, hi, lo, pw);
     if (cur_bv && cur_bv != peak_dirty_bv)
         peaking_erase_dirty_on(cur_bv, hi, lo, pw);
+    if (idle && idle != peak_dirty_bv && idle != cur_bv)
+        peaking_erase_dirty_on(idle, hi, lo, pw);
     peak_dirty_num = 0;
 }
 
@@ -5508,7 +5531,8 @@ static void peaking_step(int now)
         peak_last_lv_addr = 0;
         if (peaking_drawn || peak_dirty_num > 0)
         {
-            if (ml_shutdown_requested || shutdown_cleaned || filmroll_lv_stop_seen)
+            if ((ml_shutdown_requested || shutdown_cleaned || filmroll_lv_stop_seen) &&
+                canon_gui_front_buffer_disabled())
             {
                 clear_both_vram_empty();
                 peak_dirty_num = 0;
@@ -5518,7 +5542,8 @@ static void peaking_step(int now)
             {
                 peaking_erase_dirty(bv);
                 peaking_drawn = 0;
-                hud_dirty = 1;
+                if (lv && DISPLAY_IS_ON && !ui_running && !ml_shutdown_requested && !shutdown_cleaned)
+                    hud_dirty = 1;
             }
         }
         return;
@@ -6126,6 +6151,9 @@ static void filmroll_task()
             }
         }
 
+        if (ui_running && ui_abort && DISPLAY_IS_ON && !ml_shutdown_requested)
+            palette_black();
+
         if (canon_menu_allowed || (!ui_running && (CURRENT_GUI_MODE != 0 || (lv && (!display_idle() || lens_retract_icu_detected || filmroll_is_lv_err_dialog())))))
             canon_guard_step();
 
@@ -6170,10 +6198,12 @@ static void filmroll_task()
     if (ml_shutdown_requested)
     {
         filmroll_shutdown_cleanup();
-        /* Final deterministic wipe after TASK_LOOP exits (peaking_step can no longer
-         * run) so no in-flight peaking dot can survive onto Sensor Cleaning. */
-        if (!ui_running)
+        /* Only clean up if we still own the front buffer or have residual peaking dots;
+         * never wipe Canon's Sensor Cleaning UI once Canon already owns the screen. */
+        if (!ui_running && canon_gui_front_buffer_disabled())
             clear_both_vram_empty();
+        else if (peak_dirty_num > 0)
+            peaking_erase_dirty(bmp_vram());
     }
 }
 

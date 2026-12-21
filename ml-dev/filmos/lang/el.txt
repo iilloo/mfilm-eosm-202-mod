@@ -1524,3 +1524,6 @@ Peaking style
 
 Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
 Ευκρινές χρώμα: λεπτό έγχρωμο περίγραμμα. Leica Α/Μ: ασπρόμαυρο LiveView με έγχρωμο peaking.
+
+Low battery - please power off
+Χαμηλή μπαταρία - απενεργοποιήστε

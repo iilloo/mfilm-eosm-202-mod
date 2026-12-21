@@ -1524,3 +1524,6 @@ Peaking stili
 
 Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
 Net renk: ince renkli kontur. Leica S/B: renkli peaking ile siyah-beyaz LiveView.
+
+Low battery - please power off
+Düşük pil - lütfen kamerayı kapatın

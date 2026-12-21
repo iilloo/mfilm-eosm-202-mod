@@ -1524,3 +1524,6 @@ Peakingstijl
 
 Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
 Scherpe kleur: fijne kleurcontour. Leica Z/W: zwart-wit LiveView met kleurpeaking.
+
+Low battery - please power off
+Batterij bijna leeg - schakel uit

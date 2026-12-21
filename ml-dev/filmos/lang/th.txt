@@ -1524,3 +1524,6 @@ Peaking style
 
 Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
 สีคมชัด: เส้นขอบสีละเอียด ขาวดำไลก้า: ภาพขาวดำพร้อมพีคกิ้งสี
+
+Low battery - please power off
+แบตเตอรี่ต่ำ - กรุณาปิดกล้อง

@@ -292,6 +292,7 @@ struct fos_hud
     int af_state;               /* 0 = idle, 1 = focusing, 2 = locked OK, 3 = failed */
     int no_roll;                /* 1: no roll loaded; show minimal M-Film prompt instead of Canon UI */
     const char *banner;         /* optional temporary viewfinder banner */
+    int low_batt;               /* 1: battery critically low — show localized power-off prompt */
     int style;                  /* FOS_HUD_* */
     int flash;                  /* something just happened (a frame, the aperture, the wind): the clean
                                    viewfinder shows its count while this is set */

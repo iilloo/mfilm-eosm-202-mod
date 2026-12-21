@@ -1524,3 +1524,6 @@ Peaking-Stil
 
 Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
 Scharfe Farbe: feine Farbkontur. Leica S/W: Schwarzweiß-LiveView mit Farb-Peaking.
+
+Low battery - please power off
+Akku schwach - bitte ausschalten

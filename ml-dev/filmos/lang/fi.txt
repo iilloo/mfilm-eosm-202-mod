@@ -1524,3 +1524,6 @@ Korostustyyli
 
 Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
 Terävä väri: tarkka väriääriviiva. Leica M/V: mustavalkoinen LiveView värikorostuksella.
+
+Low battery - please power off
+Akku vähissä - sammuta kamera

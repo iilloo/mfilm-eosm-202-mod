@@ -1524,3 +1524,6 @@ Peaking style
 
 Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
 Чёткий цвет: тонкий цветной контур. Leica Ч/Б: ч/б LiveView с цветным пикингом.
+
+Low battery - please power off
+Низкий заряд - выключите камеру

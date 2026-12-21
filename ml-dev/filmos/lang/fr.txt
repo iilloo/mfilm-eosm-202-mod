@@ -1524,3 +1524,6 @@ Style de peaking
 
 Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
 Couleur nette : contour fin en couleur. Leica N&B : LiveView monochrome avec peaking couleur.
+
+Low battery - please power off
+Batterie faible - veuillez éteindre

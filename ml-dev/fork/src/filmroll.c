@@ -802,7 +802,6 @@ static volatile int ui_lens_wait_start_ms = 0;
 static volatile int ui_abort = 0;
 static volatile int shutdown_cleaned = 0;
 static void fill_both_vram_black(void);
-static void fill_real_vram_black(void);
 static void clear_both_vram_empty(void);
 static void hud_prerender_for_lv(void);
 static int peaking_drawn = 0;
@@ -1410,20 +1409,6 @@ static void fill_both_vram_black(void)
     )
 }
 
-/* Fill ONLY the front (real) BMP buffer with opaque COLOR_BLACK (2), leaving
- * bmp_vram_idle() untouched so Canon's already-rendered Sensor Cleaning dialog
- * (opaque black background + bottom-center static text + icon) in idle VRAM
- * is never destroyed when releasing WINSYS_BMP_DIRTY_BIT_NEG on power-off. */
-static void fill_real_vram_black(void)
-{
-    uint8_t *real = bmp_vram_real();
-    if (!real) return;
-    BMP_LOCK(
-        for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y++)
-            memset(real + BMP_W_MINUS + y * BMPPITCH, COLOR_BLACK, BMP_TOTAL_WIDTH);
-    )
-}
-
 static void clear_both_vram_empty(void)
 {
     uint8_t *cur  = bmp_vram();
@@ -1476,13 +1461,16 @@ static void filmroll_shutdown_cleanup(void)
     }
     else if (canon_gui_front_buffer_disabled())
     {
-        /* Power-off while we still hold Canon's front buffer (before hud_step left LV):
-         * fill ONLY bmp_vram_real() with opaque COLOR_BLACK (2) and leave
-         * bmp_vram_idle() untouched so Canon's already-rendered Sensor Cleaning
-         * dialog (opaque black + static text + icon) in idle VRAM flips cleanly. */
+        /* Power-off while we still hold Canon's front buffer (LiveView):
+         * NEVER do a full-screen VRAM fill here — Canon's Sensor Cleaning task
+         * draws its black background + static "Sensor cleaning" text synchronously
+         * on LV stop, and any full-screen fill wipes that static text. Only erase
+         * residual peaking pixels, restore Canon's palette, and release immediately. */
+        if (peak_dirty_num > 0)
+            peaking_erase_dirty(bmp_vram());
         peaking_drawn = 0;
         peak_dirty_num = 0;
-        fill_real_vram_black();
+        palette_canon();
         canon_gui_enable_front_buffer(0);
     }
     else
@@ -3672,9 +3660,11 @@ static void hud_step()
             shot_visible_since = 0;
             shot_reheld = 0;
             peaking_bw_set(0);
+            if (peak_dirty_num > 0)
+                peaking_erase_dirty(bmp_vram());
             peaking_drawn = 0;
             peak_dirty_num = 0;
-            fill_real_vram_black();
+            palette_canon();
             canon_held = 0;
             gone_since = 0;
             vram_shown = 0;
@@ -5527,6 +5517,14 @@ static void peaking_erase_dirty(uint8_t *cur_bv)
     uint8_t hi = peak_dirty_col_hi;
     uint8_t lo = peak_dirty_col_lo;
     int pw = peak_dirty_pw;
+    int leaving = (!lv || !display_idle() || ml_shutdown_requested || shutdown_cleaned || filmroll_lv_stop_seen);
+    if (leaving && (hi == COLOR_WHITE || lo == COLOR_WHITE))
+    {
+        /* Never erase white pixels while leaving LV / shutting down so Canon's
+         * white "Sensor cleaning" text cannot be touched when peaking color is White. */
+        peak_dirty_num = 0;
+        return;
+    }
     uint8_t *idle = bmp_vram_idle();
     if (peak_dirty_bv)
         peaking_erase_dirty_on(peak_dirty_bv, hi, lo, pw);
@@ -5534,8 +5532,7 @@ static void peaking_erase_dirty(uint8_t *cur_bv)
         peaking_erase_dirty_on(cur_bv, hi, lo, pw);
     /* Never touch bmp_vram_idle() when leaving LV or shutting down: Canon renders
      * its Sensor Cleaning dialog into idle VRAM while front buffer is held. */
-    if (lv && display_idle() && !ml_shutdown_requested && !shutdown_cleaned && !filmroll_lv_stop_seen &&
-        idle && idle != peak_dirty_bv && idle != cur_bv)
+    if (!leaving && idle && idle != peak_dirty_bv && idle != cur_bv)
         peaking_erase_dirty_on(idle, hi, lo, pw);
     peak_dirty_num = 0;
 }
@@ -5593,22 +5590,10 @@ static void peaking_step(int now)
         peak_last_lv_addr = 0;
         if (peaking_drawn || peak_dirty_num > 0)
         {
-            if ((ml_shutdown_requested || shutdown_cleaned || filmroll_lv_stop_seen) &&
-                canon_gui_front_buffer_disabled())
-            {
-                /* Wipe ONLY front (real) VRAM black so peaking dots vanish instantly
-                 * without erasing Canon's Sensor Cleaning dialog in idle VRAM. */
-                fill_real_vram_black();
-                peak_dirty_num = 0;
-                peaking_drawn = 0;
-            }
-            else
-            {
-                peaking_erase_dirty(bv);
-                peaking_drawn = 0;
-                if (lv && DISPLAY_IS_ON && !ui_running && !ml_shutdown_requested && !shutdown_cleaned)
-                    hud_dirty = 1;
-            }
+            peaking_erase_dirty(bv);
+            peaking_drawn = 0;
+            if (lv && DISPLAY_IS_ON && !ui_running && !ml_shutdown_requested && !shutdown_cleaned)
+                hud_dirty = 1;
         }
         return;
     }
@@ -5974,6 +5959,84 @@ static void af_method_log()
     dbg("af: Canon's AF method is %d", now);
 }
 
+#if defined(CONFIG_EOSM) && defined(FEATURE_FILMOS_CORE)
+/* 100% read-only Canon native menu property spy (lazy-registered on first
+ * entry to Canon's native menu, zero impact on boot / LV / shutdown).
+ * Captures the exact DryOS property ID + payload length + values when the
+ * user toggles Shoot 2 -> Focus mode (AF / AF+MF / MF) on EOS M 2.0.2. */
+extern void *_prop_cleanup(void *token, int property);
+#define MENU_SPY_QSIZE 32
+typedef struct {
+    uint32_t id;
+    uint32_t len;
+    uint32_t v0;
+    uint32_t v1;
+} menu_spy_evt_t;
+static menu_spy_evt_t menu_spy_q[MENU_SPY_QSIZE];
+static volatile unsigned menu_spy_head = 0;
+static volatile unsigned menu_spy_tail = 0;
+static void *menu_spy_token = 0;
+static int menu_spy_reg = 0;
+static int menu_spy_ready_ms = 0;
+static unsigned menu_spy_props[230];
+
+static void menu_spy_token_handler(void *tok)
+{
+    menu_spy_token = tok;
+}
+
+static void *menu_spy_handler(unsigned property, void *priv, void *addr, unsigned len)
+{
+    (void)priv;
+    if (canon_menu_allowed && menu_spy_ready_ms && (get_ms_clock() - menu_spy_ready_ms >= 0))
+    {
+        unsigned next = (menu_spy_head + 1) & (MENU_SPY_QSIZE - 1);
+        if (next != menu_spy_tail)
+        {
+            uint32_t v0 = 0, v1 = 0;
+            if (addr && len > 0)
+            {
+                unsigned n0 = len < 4 ? len : 4;
+                memcpy(&v0, addr, n0);
+                if (len > 4)
+                {
+                    unsigned n1 = (len - 4) < 4 ? (len - 4) : 4;
+                    memcpy(&v1, (const uint8_t *)addr + 4, n1);
+                }
+            }
+            menu_spy_q[menu_spy_head].id  = property;
+            menu_spy_q[menu_spy_head].len = len;
+            menu_spy_q[menu_spy_head].v0  = v0;
+            menu_spy_q[menu_spy_head].v1  = v1;
+            menu_spy_head = next;
+        }
+    }
+    return (void *)_prop_cleanup(menu_spy_token, (int)property);
+}
+
+static void menu_prop_spy_step(int now)
+{
+    if (!menu_spy_reg && canon_menu_allowed)
+    {
+        unsigned n = 0;
+        menu_spy_props[n++] = 0x80000004;
+        for (unsigned p = 0x80000020; p <= 0x8000006F; p++) menu_spy_props[n++] = p;
+        for (unsigned p = 0x80040010; p <= 0x8004006F; p++) menu_spy_props[n++] = p;
+        for (unsigned p = 0x80030030; p <= 0x8003005F; p++) menu_spy_props[n++] = p;
+        menu_spy_reg = 1;
+        menu_spy_ready_ms = now + 600;
+        prop_register_slave(menu_spy_props, n, menu_spy_handler, 0, menu_spy_token_handler);
+        dbg("prop_spy: registered %u props", n);
+    }
+    while (menu_spy_tail != menu_spy_head)
+    {
+        menu_spy_evt_t e = menu_spy_q[menu_spy_tail];
+        menu_spy_tail = (menu_spy_tail + 1) & (MENU_SPY_QSIZE - 1);
+        dbg("prop_spy: id=0x%08x len=%u v0=0x%08x v1=0x%08x", e.id, e.len, e.v0, e.v1);
+    }
+}
+#endif
+
 /* Everything runs from one task that waits for ML to finish booting, so
  * nothing touches Canon's GUI state before it exists: start screen first,
  * then frame logging and the HUD. */
@@ -6285,6 +6348,9 @@ static void filmroll_task()
             int now = get_ms_clock();
             low_batt_step(now);
             key_trace_flush(now);
+#if defined(CONFIG_EOSM) && defined(FEATURE_FILMOS_CORE)
+            menu_prop_spy_step(now);
+#endif
             if (now - last_alive > 60000)
             {
                 dbg("main: alive, roll %d loaded %d shot %d/%d file %d",
@@ -6298,11 +6364,7 @@ static void filmroll_task()
     if (ml_shutdown_requested)
     {
         filmroll_shutdown_cleanup();
-        /* Only clean up if we still own the front buffer or have residual peaking dots;
-         * never wipe Canon's Sensor Cleaning UI once Canon already owns the screen. */
-        if (!ui_running && canon_gui_front_buffer_disabled())
-            fill_both_vram_black();
-        else if (peak_dirty_num > 0)
+        if (peak_dirty_num > 0)
             peaking_erase_dirty(bmp_vram());
     }
 }

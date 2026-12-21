@@ -5993,6 +5993,111 @@ static void af_method_log()
     dbg("af: Canon's AF method is %d", now);
 }
 
+#if defined(CONFIG_EOSM) && defined(FEATURE_FILMOS_CORE)
+/* 100% read-only shutdown & low-battery property + GUI state spy:
+ * captures exact DryOS property IDs, payload lengths, values, and GUI/dialog
+ * state during normal power-off and Canon's native low-battery auto-shutdown. */
+extern void *_prop_cleanup(void *token, int property);
+#define PWR_SPY_QSIZE 64
+typedef struct {
+    uint32_t id;
+    int      len;
+    uint32_t v0;
+    uint32_t v1;
+    int      gui;
+    int      gs;
+    int      lv_v;
+    int      idle;
+    int      on;
+    int      bars;
+} pwr_spy_evt_t;
+static pwr_spy_evt_t pwr_spy_q[PWR_SPY_QSIZE];
+static volatile unsigned pwr_spy_head = 0;
+static volatile unsigned pwr_spy_tail = 0;
+static void *pwr_spy_token = 0;
+static int pwr_spy_reg = 0;
+static int pwr_spy_ready_ms = 0;
+static unsigned pwr_spy_props[150];
+
+static void pwr_spy_token_handler(void *tok)
+{
+    pwr_spy_token = tok;
+}
+
+static void *pwr_spy_handler(unsigned property, void *priv, void *addr, unsigned len)
+{
+    (void)priv;
+    if (pwr_spy_ready_ms && (get_ms_clock() - pwr_spy_ready_ms >= 0))
+    {
+        unsigned next = (pwr_spy_head + 1) & (PWR_SPY_QSIZE - 1);
+        if (next != pwr_spy_tail)
+        {
+            uint32_t v0 = 0, v1 = 0;
+            if (addr && len > 0)
+            {
+                unsigned n0 = len < 4 ? len : 4;
+                memcpy(&v0, addr, n0);
+                if (len > 4)
+                {
+                    unsigned n1 = (len - 4) < 4 ? (len - 4) : 4;
+                    memcpy(&v1, (const uint8_t *)addr + 4, n1);
+                }
+            }
+            pwr_spy_evt_t *e = &pwr_spy_q[pwr_spy_head];
+            e->id   = property;
+            e->len  = (int)len;
+            e->v0   = v0;
+            e->v1   = v1;
+            e->gui  = CURRENT_GUI_MODE;
+            e->gs   = gui_state;
+            e->lv_v = lv ? 1 : 0;
+            e->idle = display_idle() ? 1 : 0;
+            e->on   = DISPLAY_IS_ON ? 1 : 0;
+            e->bars = battery_level_bars;
+            pwr_spy_head = next;
+        }
+    }
+    return (void *)_prop_cleanup(pwr_spy_token, (int)property);
+}
+
+static void pwr_spy_step(int now)
+{
+    if (!pwr_spy_reg && ml_started && lv && display_idle())
+    {
+        unsigned n = 0;
+        /* Skip 0x80010001 (PROP_TERMINATE_SHUT_REQ, already handled by ML core). */
+        for (unsigned p = 0x80010002; p <= 0x8001001F; p++) pwr_spy_props[n++] = p;
+        for (unsigned p = 0x80020040; p <= 0x8002006F; p++) pwr_spy_props[n++] = p;
+        for (unsigned p = 0x80030000; p <= 0x8003002F; p++) pwr_spy_props[n++] = p;
+        for (unsigned p = 0x80040000; p <= 0x8004000F; p++) pwr_spy_props[n++] = p;
+        pwr_spy_reg = 1;
+        pwr_spy_ready_ms = now + 1500;
+        prop_register_slave(pwr_spy_props, n, pwr_spy_handler, 0, pwr_spy_token_handler);
+        dbg("pwr_spy: registered %d props", (int)n);
+    }
+    while (pwr_spy_tail != pwr_spy_head)
+    {
+        pwr_spy_evt_t e = pwr_spy_q[pwr_spy_tail];
+        pwr_spy_tail = (pwr_spy_tail + 1) & (PWR_SPY_QSIZE - 1);
+        dbg("pwr_spy: id=0x%08x len=%d v0=0x%08x v1=0x%08x (gui=%d gs=%d lv=%d idle=%d on=%d bars=%d)",
+            e.id, e.len, e.v0, e.v1, e.gui, e.gs, e.lv_v, e.idle, e.on, e.bars);
+    }
+    static int last_sig = -1;
+    if (pwr_spy_reg && pwr_spy_ready_ms && (now - pwr_spy_ready_ms >= 0))
+    {
+        int g = CURRENT_GUI_MODE, gs = gui_state, lvv = lv ? 1 : 0, idl = display_idle() ? 1 : 0;
+        int on = DISPLAY_IS_ON ? 1 : 0, b = battery_level_bars, sh = ml_shutdown_requested ? 1 : 0;
+        int sig = (g & 0xFF) | ((gs & 0xF) << 8) | (lvv << 12) | (idl << 13) | (on << 14) | ((b & 7) << 15) | (sh << 18);
+        if (sig != last_sig && !ui_running && !canon_menu_allowed &&
+            (sh || b <= 0 || !lvv || !idl || !on || g != 0))
+        {
+            last_sig = sig;
+            dbg("pwr_state: gui=%d gs=%d lv=%d idle=%d on=%d bars=%d shut=%d", g, gs, lvv, idl, on, b, sh);
+        }
+    }
+}
+#endif
+
 /* Everything runs from one task that waits for ML to finish booting, so
  * nothing touches Canon's GUI state before it exists: start screen first,
  * then frame logging and the HUD. */
@@ -6293,6 +6398,9 @@ static void filmroll_task()
 #endif
         if (!fast_hud_tick)
             peaking_step(get_ms_clock());
+#if defined(CONFIG_EOSM) && defined(FEATURE_FILMOS_CORE)
+        pwr_spy_step(get_ms_clock());
+#endif
 
         if (k % 5 == 0)
         {
@@ -6319,6 +6427,9 @@ static void filmroll_task()
         filmroll_shutdown_cleanup();
         if (peak_dirty_num > 0)
             peaking_erase_dirty(bmp_vram());
+#if defined(CONFIG_EOSM) && defined(FEATURE_FILMOS_CORE)
+        pwr_spy_step(get_ms_clock());
+#endif
     }
 }
 

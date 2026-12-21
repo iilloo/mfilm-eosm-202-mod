@@ -180,7 +180,6 @@ static volatile int shoot_mode_last_ms = -100000;
 static volatile int metering_due = 0;
 static volatile int focus_mode_due = 0;
 static volatile int iso_mode_due = 0;
-static volatile int mf_ring_until = 0;
 static volatile int qmenu_open = 0;
 static volatile int qmenu_sel = 0;
 static volatile int half_press_ms = 0;
@@ -3333,7 +3332,8 @@ static int hud_shoot_mode_code()
  * lets the AF box turn green simultaneously with the focus-lock beep. */
 static int hud_af_state_now(int now)
 {
-    if (is_manual_focus() || focus_mode_pref == 1) return 0;
+    if (focus_mode_pref == 1) return 0;
+    if (is_manual_focus() && focus_mode_pref != 2) return 0;
     int half = get_halfshutter_pressed();
     if (half)
     {
@@ -5637,15 +5637,11 @@ static void peaking_erase_dirty(uint8_t *cur_bv)
 
 static void peaking_step(int now)
 {
-    static int last_fdist = -1;
     static int adapt_thr = 28, last_sens = -1, thr_tick = 0;
-    int fdist = lens_info.focus_dist;
-    if (last_fdist >= 0 && fdist != last_fdist && lv_focus_status != 3)
-        mf_ring_until = now + 2500;
-    last_fdist = fdist;
 
-    /* Always mode stays live before, during, and after AF lock; stops immediately
-     * on shutdown / LV-stop / UI / Canon menu / sleep / capture blackout. */
+    /* Always mode stays live before, during, and after AF lock; MF mode stays live
+     * in MF and AF+MF (off in pure AF); stops immediately on shutdown / LV-stop /
+     * UI / Canon menu / sleep / capture blackout. */
     int active = (!ui_running && !canon_menu_allowed && !ml_shutdown_requested &&
                   !shutdown_cleaned && !filmroll_lv_stop_seen && !battery_is_dead() &&
                   !wake_from_sleep && job_state_ready_to_take_pic() &&
@@ -5655,9 +5651,7 @@ static void peaking_step(int now)
         want = 1;
     else if (active && peaking_mode == 1)
     {
-        if (is_manual_focus() || focus_mode_pref == 1)
-            want = 1;
-        else if (focus_mode_pref == 2 && lv_focus_status != 3 && now - mf_ring_until < 0)
+        if (is_manual_focus() || focus_mode_pref == 1 || focus_mode_pref == 2)
             want = 1;
     }
 
@@ -5749,6 +5743,24 @@ static void peaking_step(int now)
     int n_over = 0;
     int n_total = ((max_y - 44) / 2) * ((max_x - 6) / x_step);
     if (n_total < 1) n_total = 1;
+    /* Exclude AF-box border (plus shadow/arrows) and center lock dot from peaking
+     * so same-color green peaking (or any peaking color) can never overlap or erase
+     * the locked AF box when panning while holding half-shutter. */
+    int afsz = COERCE(af_box_size, 0, 4);
+    int afx = af_box_x, afy = af_box_y;
+    af_box_clamp(&afx, &afy);
+    int af_bw = af_box_w_px[afsz], af_bh = af_box_h_px[afsz];
+    int af_x0 = afx - af_bw / 2, af_y0 = afy - af_bh / 2;
+    int af_x1 = af_x0 + af_bw - 1, af_y1 = af_y0 + af_bh - 1;
+    int pad_o = (af_adjust_mode ? 14 : 3) + pw;
+    int pad_i = 5 + pw;
+    int ox0 = af_x0 - pad_o, ox1 = af_x1 + pad_o;
+    int oy0 = af_y0 - pad_o, oy1 = af_y1 + pad_o;
+    int ix0 = af_x0 + pad_i, ix1 = af_x1 - pad_i;
+    int iy0 = af_y0 + pad_i, iy1 = af_y1 - pad_i;
+    int cdot_x0 = afx - (4 + pw), cdot_x1 = afx + 4;
+    int cdot_y0 = afy - (4 + pw), cdot_y1 = afy + 4;
+
     int dirty = 0;
 
     if (lw == 720 && x_step == 1)
@@ -5756,6 +5768,9 @@ static void peaking_step(int now)
         /* Fast 720px sliding-window path (3 L1-cached byte loads/pixel, ~3 ms) */
         for (int y = 44; y < max_y; y += 2)
         {
+            int in_af_y = (y >= oy0 && y <= oy1);
+            int in_af_iy = (y >= iy0 && y <= iy1);
+            int in_cdot_y = (y >= cdot_y0 && y <= cdot_y1);
             int ly = (lh == 480) ? y : ((y * lh) / 480);
             if (ly < 1) ly = 1;
             else if (ly > lh - 2) ly = lh - 2;
@@ -5787,7 +5802,10 @@ static void peaking_step(int now)
                     if (e >= eff_thr)
                     {
                         n_over++;
-                        if (dirty < PEAK_MAX_DIRTY)
+                        int in_af_excl = (in_af_y && x >= ox0 && x <= ox1 &&
+                                          ((!in_af_iy || x < ix0 || x > ix1) ||
+                                           (in_cdot_y && x >= cdot_x0 && x <= cdot_x1)));
+                        if (!in_af_excl && dirty < PEAK_MAX_DIRTY)
                         {
                             uint8_t cur_v = br0[x];
                             if (cur_v == 0 || cur_v == old_hi || cur_v == old_lo)
@@ -5808,6 +5826,9 @@ static void peaking_step(int now)
         /* Fast 720px 2x2 path for Med/Thick (~1.8 ms) */
         for (int y = 44; y < max_y; y += 2)
         {
+            int in_af_y = (y >= oy0 && y <= oy1);
+            int in_af_iy = (y >= iy0 && y <= iy1);
+            int in_cdot_y = (y >= cdot_y0 && y <= cdot_y1);
             int ly = (lh == 480) ? y : ((y * lh) / 480);
             if (ly < 1) ly = 1;
             else if (ly > lh - 2) ly = lh - 2;
@@ -5837,6 +5858,10 @@ static void peaking_step(int now)
                 if (e < eff_thr) continue;
 
                 n_over++;
+                if (in_af_y && x >= ox0 && x <= ox1 &&
+                    ((!in_af_iy || x < ix0 || x > ix1) ||
+                     (in_cdot_y && x >= cdot_x0 && x <= cdot_x1)))
+                    continue;
                 if (dirty >= PEAK_MAX_DIRTY) continue;
                 uint8_t cur_v = br0[x];
                 if (cur_v != 0 && cur_v != old_hi && cur_v != old_lo) continue;
@@ -5849,6 +5874,9 @@ static void peaking_step(int now)
     {
         for (int y = 44; y < max_y; y += 2)
         {
+            int in_af_y = (y >= oy0 && y <= oy1);
+            int in_af_iy = (y >= iy0 && y <= iy1);
+            int in_cdot_y = (y >= cdot_y0 && y <= cdot_y1);
             int ly = (y * lh) / 480;
             if (ly < 1) ly = 1;
             else if (ly > lh - 2) ly = lh - 2;
@@ -5879,6 +5907,10 @@ static void peaking_step(int now)
                 if (e < eff_thr) continue;
 
                 n_over++;
+                if (in_af_y && x >= ox0 && x <= ox1 &&
+                    ((!in_af_iy || x < ix0 || x > ix1) ||
+                     (in_cdot_y && x >= cdot_x0 && x <= cdot_x1)))
+                    continue;
                 if (dirty >= PEAK_MAX_DIRTY) continue;
                 uint8_t cur_v = br0[x];
                 if (cur_v != 0 && cur_v != old_hi && cur_v != old_lo) continue;
@@ -6137,6 +6169,8 @@ static void filmroll_task()
                 af_half_was_down = 0;
             af_saw_focusing = 0;
             af_locked_by_status = 0;
+            if (filmroll_lv_af_result == 0)
+                filmroll_lv_af_result = -1;
         }
         else
         {

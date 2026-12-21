@@ -805,6 +805,7 @@ static void fill_both_vram_black(void);
 static void clear_both_vram_empty(void);
 static void hud_prerender_for_lv(void);
 static int peaking_drawn = 0;
+static int peak_dirty_num = 0;
 
 static inline uint8_t lens_wait_bg_ix(void)
 {
@@ -1424,21 +1425,32 @@ static void filmroll_shutdown_cleanup(void)
     if (shutdown_cleaned) return;
     shutdown_cleaned = 1;
     peaking_bw_set(0);
+    peaking_drawn = 0;
+    peak_dirty_num = 0;
     lens_retract_icu_detected = 0;
     boot_black_locked = 0;
 #if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
     eosm_icu_keys_release(0, get_ms_clock());
 #endif
     shot_bmp_hidden = 0;
-    if (ui_running || canon_gui_front_buffer_disabled())
+    if (ui_running)
     {
-        /* Fill both VRAMs with opaque COLOR_BLACK (2) BEFORE restoring Canon's
-         * palette so neither green gradient pixels nor frozen LiveView behind
-         * Canon's Sensor Cleaning dialog can show on power-off. */
+        /* Power-off from M-Film UI / Playback: lock black palette and fill BOTH
+         * VRAM buffers with opaque COLOR_BLACK (2) BEFORE restoring Canon's
+         * palette so M-Film's custom indices NEVER flash green on Sensor Cleaning. */
+        palette_black();
         fill_both_vram_black();
-        if (ui_running)
-            palette_canon();
+        palette_canon();
         canon_gui_enable_front_buffer(0);
+    }
+    else
+    {
+        /* Power-off from LiveView: unconditionally clear BOTH VRAM buffers to
+         * transparent COLOR_EMPTY (0) so zero red peaking dots or HUD pixels can
+         * ever leak onto Canon's black Sensor Cleaning screen. */
+        clear_both_vram_empty();
+        if (canon_gui_front_buffer_disabled())
+            canon_gui_enable_front_buffer(0);
     }
 }
 
@@ -1447,12 +1459,13 @@ static void filmroll_shutdown_cleanup(void)
  * under solid hardware black (never flashing Canon's native lens dialog). */
 static int film_ui_close()
 {
-    if (ml_shutdown_requested)
+    if (ml_shutdown_requested || filmroll_lv_stop_seen || (!lv && !DISPLAY_IS_ON))
     {
-        /* Power-off from M-Film UI: fill BOTH buffers black BEFORE restoring Canon
-         * palette so M-Film UI indices never flash garbled colours, then release
-         * front buffer (0 = no stale LV redraw) so Canon's sensor-cleaning UI shows. */
+        /* Power-off / display-off exit from M-Film UI or Playback (even when
+         * Canon drops DISPLAY_IS_ON / lv ~250ms before PROP_TERMINATE_SHUT_REQ):
+         * lock black + fill BOTH buffers black BEFORE restoring Canon's palette. */
         filmroll_shutdown_cleanup();
+        vram_shown = 0;
         canon_handover = 0;
         return 0;
     }
@@ -1589,14 +1602,11 @@ static int film_ui_close()
         if (DISPLAY_IS_ON) bmp_on();
         return 0;
     }
-    if (lv) bmp_off();
-    clrscr();
+    palette_black();
+    fill_both_vram_black();
     palette_canon();
     vram_shown = 0;
     canon_gui_enable_front_buffer(0);
-    clrscr();
-    redraw();
-    if (DISPLAY_IS_ON) bmp_on();
     return 0;
 }
 
@@ -5360,11 +5370,11 @@ static void camera_ctrl_step()
 #define PEAK_OFF_MASK  0x7FFFFFFFu
 static uint32_t *peak_dirty_off = 0;
 static uint32_t *peak_dirty_alt = 0;
-static int peak_dirty_num = 0;
 static uint8_t peak_dirty_col_hi = 0;
 static uint8_t peak_dirty_col_lo = 0;
 static int peak_dirty_pw = 1;
 static uint8_t *peak_dirty_bv = 0;
+static uint32_t peak_last_lv_addr = 0;
 static int peaking_defer_until = 0;
 static int peak_x_lut[720];
 static int peak_x_lut_lw = 0;
@@ -5384,12 +5394,12 @@ static inline void peak_put_px(uint8_t *p, uint8_t col, uint8_t old_hi, uint8_t 
 static inline void peak_erase_one(uint8_t *bv, uint32_t off, uint8_t hi, uint8_t lo, int pw)
 {
     uint8_t *p = bv + off;
+    uint8_t *p1 = p + BMPPITCH;
     peak_clr_px(p, hi, lo);
+    peak_clr_px(p1, hi, lo);
     if (pw >= 2)
     {
         peak_clr_px(p + 1, hi, lo);
-        uint8_t *p1 = p + BMPPITCH;
-        peak_clr_px(p1, hi, lo);
         peak_clr_px(p1 + 1, hi, lo);
         if (pw >= 3)
         {
@@ -5406,12 +5416,12 @@ static inline void peak_erase_one(uint8_t *bv, uint32_t off, uint8_t hi, uint8_t
 static inline void peak_draw_one(uint8_t *bv, uint32_t off, uint8_t col, uint8_t old_hi, uint8_t old_lo, int pw)
 {
     uint8_t *p = bv + off;
+    uint8_t *p1 = p + BMPPITCH;
     *p = col;
+    peak_put_px(p1, col, old_hi, old_lo);
     if (pw >= 2)
     {
         peak_put_px(p + 1, col, old_hi, old_lo);
-        uint8_t *p1 = p + BMPPITCH;
-        peak_put_px(p1, col, old_hi, old_lo);
         peak_put_px(p1 + 1, col, old_hi, old_lo);
         if (pw >= 3)
         {
@@ -5454,9 +5464,10 @@ static void peaking_step(int now)
         mf_ring_until = now + 2500;
     last_fdist = fdist;
 
-    /* Always mode stays live before, during, and after AF lock (only pausing on
-     * UI, Canon menu, sleep, or actual shutter capture blackout). */
+    /* Always mode stays live before, during, and after AF lock; stops immediately
+     * on shutdown / LV-stop / UI / Canon menu / sleep / capture blackout. */
     int active = (!ui_running && !canon_menu_allowed && !ml_shutdown_requested &&
+                  !shutdown_cleaned && !filmroll_lv_stop_seen &&
                   !wake_from_sleep && job_state_ready_to_take_pic() &&
                   DISPLAY_IS_ON && lv && display_idle() && !film_movie_mode());
     int want = 0;
@@ -5471,10 +5482,10 @@ static void peaking_step(int now)
     }
 
     uint8_t *bv = bmp_vram();
-    if (!bv) { peaking_bw_set(0); return; }
+    if (!bv) { peaking_bw_set(0); peak_last_lv_addr = 0; return; }
     int sens = COERCE(peaking_sens, 0, 2);
     int style = COERCE(peaking_style, 0, 1);
-    int pw = COERCE(peaking_width, 0, 2) + 1;   /* 1 = 1x1, 2 = 2x2, 3 = 3x3 */
+    int pw = COERCE(peaking_width, 0, 2) + 1;   /* 1 = 1x2 crisp, 2 = 2x2, 3 = 3x3 */
     static const int floor_tbl[3] = { 26, 18, 12 };
     static const int pthr_tbl[3]  = {  6, 14, 28 };
     if (sens != last_sens)
@@ -5494,11 +5505,21 @@ static void peaking_step(int now)
     if (!want)
     {
         peaking_bw_set(0);
+        peak_last_lv_addr = 0;
         if (peaking_drawn || peak_dirty_num > 0)
         {
-            peaking_erase_dirty(bv);
-            peaking_drawn = 0;
-            hud_dirty = 1;
+            if (ml_shutdown_requested || shutdown_cleaned || filmroll_lv_stop_seen)
+            {
+                clear_both_vram_empty();
+                peak_dirty_num = 0;
+                peaking_drawn = 0;
+            }
+            else
+            {
+                peaking_erase_dirty(bv);
+                peaking_drawn = 0;
+                hud_dirty = 1;
+            }
         }
         return;
     }
@@ -5521,6 +5542,13 @@ static void peaking_step(int now)
     struct vram_info *lv_v = get_yuv422_vram();
     if (!lv_v || !lv_v->vram || lv_v->width < 320 || lv_v->height < 240) return;
     uint32_t disp_addr = (uint32_t) YUV422_LV_BUFFER_DISPLAY_ADDR;
+    /* Frame-change sync: skip re-scanning an unchanged LiveView DMA frame, and fire
+     * immediately (~0-5 ms latency) the instant a fresh LiveView frame arrives. */
+    if (disp_addr && disp_addr == peak_last_lv_addr && peaking_drawn &&
+        peak_dirty_bv == bv && peak_dirty_pw == pw && peak_dirty_col_hi == pcol_hi)
+        return;
+    peak_last_lv_addr = disp_addr;
+
     const uint8_t *yuv = (const uint8_t *) (disp_addr ? CACHEABLE(disp_addr) : CACHEABLE(lv_v->vram));
     int lw = lv_v->width, lh = lv_v->height, lp = lv_v->pitch;
     if (lw != 720 && lw != peak_x_lut_lw)
@@ -5538,23 +5566,23 @@ static void peaking_step(int now)
 
     int max_x = (roll_loaded && hud_style == FOS_HUD_CLASSIC) ? 648 : 712;
     int max_y = qmenu_open ? 348 : (roll_loaded && hud_style == FOS_HUD_CLASSIC ? 429 : 434);
-    int y_step = (pw == 1) ? 1 : 2;
+    /* Always scan y += 2: Thin (pw=1) scans x += 1 (~3 ms, draws gap-free 1x2 crisp
+     * contours); Med/Thick (pw>=2) scans x += 2 (~1.8 ms, draws 2x2 / 3x3). */
+    int x_step = (pw == 1) ? 1 : 2;
 
-    /* Step A: Pure L1-cached YUV edge scan into cur_buf[] (0 uncacheable VRAM reads
-     * for non-edge pixels; br0[x] is ONLY read for the ~1.5% passing edge pixels). */
     uint8_t old_hi = peak_dirty_col_hi;
     uint8_t old_lo = peak_dirty_col_lo;
     uint32_t *cur_buf = peak_dirty_alt;
     int thresh = adapt_thr;
     int n_over = 0;
-    int n_total = ((max_y - 44) / y_step) * (max_x - 6);
+    int n_total = ((max_y - 44) / 2) * ((max_x - 6) / x_step);
     if (n_total < 1) n_total = 1;
     int dirty = 0;
 
-    if (lw == 720)
+    if (lw == 720 && x_step == 1)
     {
-        /* Fast sliding-window path for native 720px LiveView: 3 L1 byte loads/pixel */
-        for (int y = 44; y < max_y; y += y_step)
+        /* Fast 720px sliding-window path (3 L1-cached byte loads/pixel, ~3 ms) */
+        for (int y = 44; y < max_y; y += 2)
         {
             int ly = (lh == 480) ? y : ((y * lh) / 480);
             if (ly < 1) ly = 1;
@@ -5603,9 +5631,51 @@ static void peaking_step(int now)
             }
         }
     }
+    else if (lw == 720)
+    {
+        /* Fast 720px 2x2 path for Med/Thick (~1.8 ms) */
+        for (int y = 44; y < max_y; y += 2)
+        {
+            int ly = (lh == 480) ? y : ((y * lh) / 480);
+            if (ly < 1) ly = 1;
+            else if (ly > lh - 2) ly = lh - 2;
+            const uint8_t *yr = yuv + ly * lp;
+            const uint8_t *yu = yr - lp;
+            const uint8_t *yd = yr + lp;
+            uint32_t row_off = (uint32_t) (y * BMPPITCH);
+            uint8_t *br0 = bv + row_off;
+            for (int x = 6, ox = (6 << 1) + 1; x < max_x; x += 2, ox += 4)
+            {
+                int yc = (int) yr[ox];
+                int xl = (int) yr[ox - 2];
+                int xr = (int) yr[ox + 2];
+                int d2x = (yc << 1) - xl - xr;
+                if (d2x < 0) d2x = -d2x;
+                int yuv_u = (int) yu[ox];
+                int yuv_d = (int) yd[ox];
+                int d2y = (yc << 1) - yuv_u - yuv_d;
+                if (d2y < 0) d2y = -d2y;
+                int e = (d2x > d2y) ? d2x : d2y;
+                if (e < thresh) continue;
+                int d1x = xr - xl; if (d1x < 0) d1x = -d1x;
+                int d1y = yuv_d - yuv_u; if (d1y < 0) d1y = -d1y;
+                int d1 = (d1x > d1y) ? d1x : d1y;
+                e -= (d1 >> 2);
+                int eff_thr = (yc < 22) ? (thresh + ((22 - yc) << 1)) : thresh;
+                if (e < eff_thr) continue;
+
+                n_over++;
+                if (dirty >= PEAK_MAX_DIRTY) continue;
+                uint8_t cur_v = br0[x];
+                if (cur_v != 0 && cur_v != old_hi && cur_v != old_lo) continue;
+                uint32_t tag = (e >= eff_thr + (eff_thr >> 1)) ? PEAK_HI_BIT : 0u;
+                cur_buf[dirty++] = (row_off + (uint32_t) x) | tag;
+            }
+        }
+    }
     else
     {
-        for (int y = 44; y < max_y; y += y_step)
+        for (int y = 44; y < max_y; y += 2)
         {
             int ly = (y * lh) / 480;
             if (ly < 1) ly = 1;
@@ -5615,7 +5685,7 @@ static void peaking_step(int now)
             const uint8_t *yd = yr + lp;
             uint32_t row_off = (uint32_t) (y * BMPPITCH);
             uint8_t *br0 = bv + row_off;
-            for (int x = 6; x < max_x; x++)
+            for (int x = 6; x < max_x; x += x_step)
             {
                 int ox = peak_x_lut[x];
                 int yc = (int) yr[ox];
@@ -5646,7 +5716,12 @@ static void peaking_step(int now)
         }
     }
 
-    /* Step B: Zero-flicker sorted 2-buffer diff update (<0.8 ms).
+    /* Shutdown race guard: if PropMgr triggered power-off during Step A, abort
+     * BEFORE touching BMP VRAM so zero red dots leak onto Sensor Cleaning. */
+    if (ml_shutdown_requested || shutdown_cleaned || filmroll_lv_stop_seen || !lv || !DISPLAY_IS_ON)
+        return;
+
+    /* Step B: Zero-flicker sorted 2-buffer diff update (<0.6 ms).
      * Unchanged in-focus pixels are NEVER erased to 0. */
     uint32_t *old_buf = peak_dirty_off;
     int old_num = peak_dirty_num;
@@ -5655,6 +5730,7 @@ static void peaking_step(int now)
         peaking_erase_dirty(bv);
         for (int i = 0; i < dirty; i++)
         {
+            if (ml_shutdown_requested || shutdown_cleaned) return;
             uint32_t e = cur_buf[i];
             uint8_t col = (e & PEAK_HI_BIT) ? pcol_hi : pcol_lo;
             peak_draw_one(bv, e & PEAK_OFF_MASK, col, pcol_hi, pcol_lo, pw);
@@ -5665,40 +5741,50 @@ static void peaking_step(int now)
         int oi = 0, ni = 0;
         while (oi < old_num && ni < dirty)
         {
+            if (ml_shutdown_requested || shutdown_cleaned) return;
             uint32_t oe = old_buf[oi], ne = cur_buf[ni];
             uint32_t oo = oe & PEAK_OFF_MASK, no = ne & PEAK_OFF_MASK;
             if (oo < no)
             {
-                peak_clr_px(bv + oo, old_hi, old_lo);
+                peak_erase_one(bv, oo, old_hi, old_lo, 1);
                 oi++;
             }
             else if (oo == no)
             {
                 if ((oe ^ ne) & PEAK_HI_BIT)
-                    bv[no] = (ne & PEAK_HI_BIT) ? pcol_hi : pcol_lo;
+                {
+                    uint8_t col = (ne & PEAK_HI_BIT) ? pcol_hi : pcol_lo;
+                    peak_draw_one(bv, no, col, old_hi, old_lo, 1);
+                }
                 oi++;
                 ni++;
             }
             else
             {
-                bv[no] = (ne & PEAK_HI_BIT) ? pcol_hi : pcol_lo;
+                uint8_t col = (ne & PEAK_HI_BIT) ? pcol_hi : pcol_lo;
+                peak_draw_one(bv, no, col, old_hi, old_lo, 1);
                 ni++;
             }
         }
         while (oi < old_num)
-            peak_clr_px(bv + (old_buf[oi++] & PEAK_OFF_MASK), old_hi, old_lo);
+        {
+            if (ml_shutdown_requested || shutdown_cleaned) return;
+            peak_erase_one(bv, old_buf[oi++] & PEAK_OFF_MASK, old_hi, old_lo, 1);
+        }
         while (ni < dirty)
         {
+            if (ml_shutdown_requested || shutdown_cleaned) return;
             uint32_t ne = cur_buf[ni++];
-            bv[ne & PEAK_OFF_MASK] = (ne & PEAK_HI_BIT) ? pcol_hi : pcol_lo;
+            uint8_t col = (ne & PEAK_HI_BIT) ? pcol_hi : pcol_lo;
+            peak_draw_one(bv, ne & PEAK_OFF_MASK, col, old_hi, old_lo, 1);
         }
     }
     else
     {
-        /* For 2x2 / 3x3: erase only old anchors NOT present in cur_buf, then paint cur_buf */
         int oi = 0, ni = 0;
         while (oi < old_num && ni < dirty)
         {
+            if (ml_shutdown_requested || shutdown_cleaned) return;
             uint32_t oo = old_buf[oi] & PEAK_OFF_MASK;
             uint32_t no = cur_buf[ni] & PEAK_OFF_MASK;
             if (oo < no)
@@ -5717,9 +5803,13 @@ static void peaking_step(int now)
             }
         }
         while (oi < old_num)
+        {
+            if (ml_shutdown_requested || shutdown_cleaned) return;
             peak_erase_one(bv, old_buf[oi++] & PEAK_OFF_MASK, old_hi, old_lo, pw);
+        }
         for (int i = 0; i < dirty; i++)
         {
+            if (ml_shutdown_requested || shutdown_cleaned) return;
             uint32_t ne = cur_buf[i];
             uint8_t col = (ne & PEAK_HI_BIT) ? pcol_hi : pcol_lo;
             peak_draw_one(bv, ne & PEAK_OFF_MASK, col, old_hi, old_lo, pw);
@@ -5735,8 +5825,7 @@ static void peaking_step(int now)
     peak_dirty_pw = pw;
     peak_dirty_bv = bv;
 
-    /* Hysteresis-stabilised percentile threshold controller (updates every 2nd frame
-     * with wide deadband so static scenes never oscillate/shimmer). */
+    /* Hysteresis-stabilised percentile threshold controller */
     if ((++thr_tick & 1) == 0)
     {
         int permille = (n_over * 1000) / n_total;
@@ -6075,10 +6164,17 @@ static void filmroll_task()
                 last_alive = now;
             }
         }
-        msleep((canon_menu_allowed && canon_menu_exiting) ? 1 : 15);
+        msleep((canon_menu_allowed && canon_menu_exiting) ? 1 :
+               (peaking_drawn && peaking_mode != 0 && !ui_running && !canon_menu_allowed) ? 5 : 15);
     }
     if (ml_shutdown_requested)
+    {
         filmroll_shutdown_cleanup();
+        /* Final deterministic wipe after TASK_LOOP exits (peaking_step can no longer
+         * run) so no in-flight peaking dot can survive onto Sensor Cleaning. */
+        if (!ui_running)
+            clear_both_vram_empty();
+    }
 }
 
 #ifndef MODULE

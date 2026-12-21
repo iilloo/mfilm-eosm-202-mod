@@ -3003,10 +3003,23 @@ const char *fos_port_version()
  * reads it once a second: battery.c); on the others Canon gives the level of
  * its own icon and nothing finer (0 nearly flat, 1 low, more: fine), which
  * Magic Lantern's own LiveView bar draws as 5, 30 and 100 %. */
+/* On EOS M 2.0.2, PROP_BATTERY_POWER (0x80030004) encodes:
+ * 2 = Normal/Full, 1 = Low, 0 = Critical/Blinking, 3 = Dead/Exhausted (Canon shows gui=35). */
+static inline int battery_is_dead(void)
+{
+#ifdef CONFIG_EOSM
+    return (battery_level_bars == 3) || (CURRENT_GUI_MODE == 35);
+#else
+    return 0;
+#endif
+}
+
 int fos_port_battery(int *exact)
 {
     int bars = battery_level_bars;
     if (exact) *exact = 0;
+    if (battery_is_dead())
+        return 0;
 #ifdef CONFIG_BATTERY_INFO
     int pct = GetBatteryLevel();
     if (pct > 0 && pct <= 100)          /* 0 until the battery has answered */
@@ -3018,14 +3031,55 @@ int fos_port_battery(int *exact)
     return bars <= 0 ? 5 : bars == 1 ? 30 : 100;
 }
 
-/* Low-battery (bars == 0): direct localized power-off prompt (no countdown) + safe config save */
+/* Low-battery (bars == 0): direct localized power-off prompt + safe config save.
+ * Dead-battery (bars == 3 / gui == 35): immediately yield screen to Canon's native
+ * "Change the battery pack" dialog without wiping VRAM, then trigger Canon's native
+ * PROP_ICU_AUTO_POWEROFF = 0 safe shutdown after 4 s if Canon hasn't powered off yet. */
 static int low_batt_since = 0;
 static int low_batt_warned = 0;
+static int dead_batt_handled = 0;
+static int dead_batt_since = 0;
+static int dead_batt_shut_sent = 0;
 
 static void low_batt_step(int now)
 {
     if (!ml_started || ml_shutdown_requested)
         return;
+    if (battery_is_dead())
+    {
+        if (!dead_batt_handled)
+        {
+            dead_batt_handled = 1;
+            dead_batt_since = now ? now : 1;
+            dbg("battery: dead/exhausted (bars=%d gui=%d) -> yielding to Canon native prompt",
+                battery_level_bars, CURRENT_GUI_MODE);
+            config_save();
+            powersave_permit();
+            peaking_bw_set(0);
+            if (ui_running)
+                ui_abort = 1;
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+            eosm_icu_keys_release(0, now);
+#endif
+            if (peak_dirty_num > 0)
+                peaking_erase_dirty(bmp_vram());
+            peaking_drawn = 0;
+            peak_dirty_num = 0;
+            palette_canon();
+            if (canon_gui_front_buffer_disabled())
+                canon_gui_enable_front_buffer(0);
+        }
+#ifdef CONFIG_PROP_REQUEST_CHANGE
+        if (!dead_batt_shut_sent && dead_batt_since && (now - dead_batt_since >= 4000))
+        {
+            dead_batt_shut_sent = 1;
+            uint32_t pwr_off = 0;
+            dbg("battery: dead sustained 4s -> triggering Canon PROP_ICU_AUTO_POWEROFF=0");
+            prop_request_change(PROP_ICU_AUTO_POWEROFF, &pwr_off, 4);
+        }
+#endif
+        return;
+    }
     if (battery_level_bars <= 0)
     {
         if (!low_batt_warned)
@@ -3075,7 +3129,7 @@ static volatile int hud_showing = 0;    /* HUD drawn on the LiveView screen */
 
 static int hud_visible()
 {
-    if (canon_menu_allowed || ui_running || wake_from_sleep) return 0;
+    if (canon_menu_allowed || ui_running || wake_from_sleep || battery_is_dead()) return 0;
     return lv && (display_idle() || (qmenu_open && !lv_paused && CURRENT_GUI_MODE == 0)) && !RECORDING;
 }
 
@@ -4791,6 +4845,16 @@ static void startup_task()
     {
         if (ml_started && shooting_screen() && get_ms_clock() >= 2850)
             break;
+        if (ml_started && battery_is_dead())
+        {
+            dbg("startup: dead battery (bars=%d gui=%d) -> yielding immediately to Canon",
+                battery_level_bars, CURRENT_GUI_MODE);
+            boot_curtain_finish(0);
+            palette_canon();
+            canon_gui_enable_front_buffer(0);
+            powersave_permit();
+            return;
+        }
         if (ml_started && lens_retracted_now())
         {
             int now = get_ms_clock();
@@ -5070,7 +5134,7 @@ static void canon_guard_step()
         return;
     }
 
-    if (ui_running || ml_shutdown_requested || !DISPLAY_IS_ON) return;
+    if (ui_running || ml_shutdown_requested || !DISPLAY_IS_ON || battery_is_dead()) return;
 
 #ifdef JUDGE_BOTTOM_INFO_DISP_TIMER_STATE
     if (lv && display_idle())
@@ -5583,7 +5647,7 @@ static void peaking_step(int now)
     /* Always mode stays live before, during, and after AF lock; stops immediately
      * on shutdown / LV-stop / UI / Canon menu / sleep / capture blackout. */
     int active = (!ui_running && !canon_menu_allowed && !ml_shutdown_requested &&
-                  !shutdown_cleaned && !filmroll_lv_stop_seen &&
+                  !shutdown_cleaned && !filmroll_lv_stop_seen && !battery_is_dead() &&
                   !wake_from_sleep && job_state_ready_to_take_pic() &&
                   DISPLAY_IS_ON && lv && display_idle() && !film_movie_mode());
     int want = 0;
@@ -5993,111 +6057,6 @@ static void af_method_log()
     dbg("af: Canon's AF method is %d", now);
 }
 
-#if defined(CONFIG_EOSM) && defined(FEATURE_FILMOS_CORE)
-/* 100% read-only shutdown & low-battery property + GUI state spy:
- * captures exact DryOS property IDs, payload lengths, values, and GUI/dialog
- * state during normal power-off and Canon's native low-battery auto-shutdown. */
-extern void *_prop_cleanup(void *token, int property);
-#define PWR_SPY_QSIZE 64
-typedef struct {
-    uint32_t id;
-    int      len;
-    uint32_t v0;
-    uint32_t v1;
-    int      gui;
-    int      gs;
-    int      lv_v;
-    int      idle;
-    int      on;
-    int      bars;
-} pwr_spy_evt_t;
-static pwr_spy_evt_t pwr_spy_q[PWR_SPY_QSIZE];
-static volatile unsigned pwr_spy_head = 0;
-static volatile unsigned pwr_spy_tail = 0;
-static void *pwr_spy_token = 0;
-static int pwr_spy_reg = 0;
-static int pwr_spy_ready_ms = 0;
-static unsigned pwr_spy_props[150];
-
-static void pwr_spy_token_handler(void *tok)
-{
-    pwr_spy_token = tok;
-}
-
-static void *pwr_spy_handler(unsigned property, void *priv, void *addr, unsigned len)
-{
-    (void)priv;
-    if (pwr_spy_ready_ms && (get_ms_clock() - pwr_spy_ready_ms >= 0))
-    {
-        unsigned next = (pwr_spy_head + 1) & (PWR_SPY_QSIZE - 1);
-        if (next != pwr_spy_tail)
-        {
-            uint32_t v0 = 0, v1 = 0;
-            if (addr && len > 0)
-            {
-                unsigned n0 = len < 4 ? len : 4;
-                memcpy(&v0, addr, n0);
-                if (len > 4)
-                {
-                    unsigned n1 = (len - 4) < 4 ? (len - 4) : 4;
-                    memcpy(&v1, (const uint8_t *)addr + 4, n1);
-                }
-            }
-            pwr_spy_evt_t *e = &pwr_spy_q[pwr_spy_head];
-            e->id   = property;
-            e->len  = (int)len;
-            e->v0   = v0;
-            e->v1   = v1;
-            e->gui  = CURRENT_GUI_MODE;
-            e->gs   = gui_state;
-            e->lv_v = lv ? 1 : 0;
-            e->idle = display_idle() ? 1 : 0;
-            e->on   = DISPLAY_IS_ON ? 1 : 0;
-            e->bars = battery_level_bars;
-            pwr_spy_head = next;
-        }
-    }
-    return (void *)_prop_cleanup(pwr_spy_token, (int)property);
-}
-
-static void pwr_spy_step(int now)
-{
-    if (!pwr_spy_reg && ml_started && lv && display_idle())
-    {
-        unsigned n = 0;
-        /* Skip 0x80010001 (PROP_TERMINATE_SHUT_REQ, already handled by ML core). */
-        for (unsigned p = 0x80010002; p <= 0x8001001F; p++) pwr_spy_props[n++] = p;
-        for (unsigned p = 0x80020040; p <= 0x8002006F; p++) pwr_spy_props[n++] = p;
-        for (unsigned p = 0x80030000; p <= 0x8003002F; p++) pwr_spy_props[n++] = p;
-        for (unsigned p = 0x80040000; p <= 0x8004000F; p++) pwr_spy_props[n++] = p;
-        pwr_spy_reg = 1;
-        pwr_spy_ready_ms = now + 1500;
-        prop_register_slave(pwr_spy_props, n, pwr_spy_handler, 0, pwr_spy_token_handler);
-        dbg("pwr_spy: registered %d props", (int)n);
-    }
-    while (pwr_spy_tail != pwr_spy_head)
-    {
-        pwr_spy_evt_t e = pwr_spy_q[pwr_spy_tail];
-        pwr_spy_tail = (pwr_spy_tail + 1) & (PWR_SPY_QSIZE - 1);
-        dbg("pwr_spy: id=0x%08x len=%d v0=0x%08x v1=0x%08x (gui=%d gs=%d lv=%d idle=%d on=%d bars=%d)",
-            e.id, e.len, e.v0, e.v1, e.gui, e.gs, e.lv_v, e.idle, e.on, e.bars);
-    }
-    static int last_sig = -1;
-    if (pwr_spy_reg && pwr_spy_ready_ms && (now - pwr_spy_ready_ms >= 0))
-    {
-        int g = CURRENT_GUI_MODE, gs = gui_state, lvv = lv ? 1 : 0, idl = display_idle() ? 1 : 0;
-        int on = DISPLAY_IS_ON ? 1 : 0, b = battery_level_bars, sh = ml_shutdown_requested ? 1 : 0;
-        int sig = (g & 0xFF) | ((gs & 0xF) << 8) | (lvv << 12) | (idl << 13) | (on << 14) | ((b & 7) << 15) | (sh << 18);
-        if (sig != last_sig && !ui_running && !canon_menu_allowed &&
-            (sh || b <= 0 || !lvv || !idl || !on || g != 0))
-        {
-            last_sig = sig;
-            dbg("pwr_state: gui=%d gs=%d lv=%d idle=%d on=%d bars=%d shut=%d", g, gs, lvv, idl, on, b, sh);
-        }
-    }
-}
-#endif
-
 /* Everything runs from one task that waits for ML to finish booting, so
  * nothing touches Canon's GUI state before it exists: start screen first,
  * then frame logging and the HUD. */
@@ -6398,9 +6357,6 @@ static void filmroll_task()
 #endif
         if (!fast_hud_tick)
             peaking_step(get_ms_clock());
-#if defined(CONFIG_EOSM) && defined(FEATURE_FILMOS_CORE)
-        pwr_spy_step(get_ms_clock());
-#endif
 
         if (k % 5 == 0)
         {
@@ -6427,9 +6383,6 @@ static void filmroll_task()
         filmroll_shutdown_cleanup();
         if (peak_dirty_num > 0)
             peaking_erase_dirty(bmp_vram());
-#if defined(CONFIG_EOSM) && defined(FEATURE_FILMOS_CORE)
-        pwr_spy_step(get_ms_clock());
-#endif
     }
 }
 

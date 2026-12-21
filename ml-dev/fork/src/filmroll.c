@@ -1451,23 +1451,25 @@ static void filmroll_shutdown_cleanup(void)
     {
         /* Power-off from M-Film UI / Playback: lock black palette and fill BOTH
          * VRAM buffers with opaque COLOR_BLACK (2) BEFORE restoring Canon's
-         * palette so M-Film's custom indices NEVER flash green on Sensor Cleaning. */
+         * palette and requesting a redraw (1) so Sensor Cleaning draws both its
+         * icon and static label on solid pure black without any green flash. */
         peaking_drawn = 0;
         peak_dirty_num = 0;
         palette_black();
         fill_both_vram_black();
         palette_canon();
-        canon_gui_enable_front_buffer(0);
+        canon_gui_enable_front_buffer(1);
     }
     else if (canon_gui_front_buffer_disabled())
     {
         /* Power-off while we still hold Canon's front buffer (before hud_step left LV):
          * fill BOTH VRAM buffers with opaque COLOR_BLACK (2) BEFORE handing the screen
-         * back to Canon so Sensor Cleaning sits on solid pure black (never transparent). */
+         * back to Canon with redraw (1) so Sensor Cleaning redraws its full dialog
+         * (icon + static text) on solid pure black. */
         peaking_drawn = 0;
         peak_dirty_num = 0;
         fill_both_vram_black();
-        canon_gui_enable_front_buffer(0);
+        canon_gui_enable_front_buffer(1);
     }
     else
     {
@@ -1546,7 +1548,7 @@ static int film_ui_close()
         fill_both_vram_black();
         palette_canon();
         vram_shown = 0;
-        canon_gui_enable_front_buffer(0);
+        canon_gui_enable_front_buffer(1);
         if (!ml_shutdown_requested && !shutdown_cleaned && DISPLAY_IS_ON)
             bmp_on();
         return 0;
@@ -1633,7 +1635,7 @@ static int film_ui_close()
     fill_both_vram_black();
     palette_canon();
     vram_shown = 0;
-    canon_gui_enable_front_buffer(0);
+    canon_gui_enable_front_buffer(1);
     return 0;
 }
 
@@ -3639,8 +3641,8 @@ static void hud_step()
         {
             /* LiveView genuinely stopped (power-off / sensor-cleaning): fill BOTH VRAM
              * buffers with opaque COLOR_BLACK (2) BEFORE releasing Canon's front buffer
-             * (0 = no stale LV redraw) so Canon's sensor-cleaning dialog sits on solid
-             * pure black instead of transparent COLOR_EMPTY (0) exposing frozen LiveView. */
+             * with redraw (1) so Canon redraws the full Sensor Cleaning dialog (both
+             * the animated icon and the static bottom-center text) on solid pure black. */
             int was_hidden = shot_bmp_hidden;
             shot_bmp_hidden = 0;
             shot_visible_since = 0;
@@ -3653,7 +3655,7 @@ static void hud_step()
             canon_held = 0;
             gone_since = 0;
             vram_shown = 0;
-            canon_gui_enable_front_buffer(0);
+            canon_gui_enable_front_buffer(1);
             if (was_hidden && DISPLAY_IS_ON) bmp_on();
         }
         else if (!DISPLAY_IS_ON && (now - gone_since >= 2500) &&
@@ -6120,6 +6122,16 @@ static void filmroll_task()
                 {
                     pending_rec54_ms = 0;
                     rec54_ignore_until = dnow + 1500;
+                    if (!ui_running && !canon_menu_allowed && !ml_shutdown_requested)
+                    {
+                        /* Cover LCD with solid hardware black the instant it wakes so
+                         * Canon's native LiveView UI never flashes during the 350 ms settle. */
+                        palette_black();
+                        canon_gui_disable_front_buffer();
+                        fill_both_vram_black();
+                        bmp_on();
+                        palette_black();
+                    }
                 }
                 else if (!ui_running && !canon_menu_allowed && !ml_shutdown_requested)
                 {
@@ -6151,12 +6163,17 @@ static void filmroll_task()
                         if (DISPLAY_IS_ON) bmp_on();
                         SetGUIRequestMode(GUIMODE_ML_MENU);
                         for (int wi = 0; wi < 40 && CURRENT_GUI_MODE != GUIMODE_ML_MENU; wi++)
+                        {
+                            palette_black();
                             msleep(5);
+                        }
                         msleep(20);
-                        bmp_off();
                         SetGUIRequestMode(0);
                         for (int wi = 0; wi < 30 && CURRENT_GUI_MODE != 0; wi++)
+                        {
+                            palette_black();
                             msleep(10);
+                        }
                         msleep(30);
                     }
                 }
@@ -6180,14 +6197,27 @@ static void filmroll_task()
                 }
                 else
                 {
+                    palette_black();
                     canon_gui_disable_front_buffer();
-                    palette_canon();
-                    clrscr();
+                    clear_both_vram_empty();
+                    hud_prerender_for_lv();
+                    palette_fade_from_black();
+                    if (DISPLAY_IS_ON && !ml_shutdown_requested)
+                    {
+                        bmp_on();
+                        hud_palette_ensure_opaque(0);
+                    }
+                    canon_handover = 1;
                     hud_all_stale();
                     hud_dirty = 1;
                     hud_step();
-                    if (DISPLAY_IS_ON) bmp_on();
                 }
+            }
+            else if (wake_from_sleep && !ui_running && !canon_menu_allowed && !ml_shutdown_requested)
+            {
+                palette_black();
+                if (!canon_gui_front_buffer_disabled())
+                    canon_gui_disable_front_buffer();
             }
         }
 

@@ -802,6 +802,7 @@ static volatile int ui_lens_wait_start_ms = 0;
 static volatile int ui_abort = 0;
 static volatile int shutdown_cleaned = 0;
 static void fill_both_vram_black(void);
+static void fill_real_vram_black(void);
 static void clear_both_vram_empty(void);
 static void hud_prerender_for_lv(void);
 static int peaking_drawn = 0;
@@ -1409,6 +1410,20 @@ static void fill_both_vram_black(void)
     )
 }
 
+/* Fill ONLY the front (real) BMP buffer with opaque COLOR_BLACK (2), leaving
+ * bmp_vram_idle() untouched so Canon's already-rendered Sensor Cleaning dialog
+ * (opaque black background + bottom-center static text + icon) in idle VRAM
+ * is never destroyed when releasing WINSYS_BMP_DIRTY_BIT_NEG on power-off. */
+static void fill_real_vram_black(void)
+{
+    uint8_t *real = bmp_vram_real();
+    if (!real) return;
+    BMP_LOCK(
+        for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y++)
+            memset(real + BMP_W_MINUS + y * BMPPITCH, COLOR_BLACK, BMP_TOTAL_WIDTH);
+    )
+}
+
 static void clear_both_vram_empty(void)
 {
     uint8_t *cur  = bmp_vram();
@@ -1451,25 +1466,24 @@ static void filmroll_shutdown_cleanup(void)
     {
         /* Power-off from M-Film UI / Playback: lock black palette and fill BOTH
          * VRAM buffers with opaque COLOR_BLACK (2) BEFORE restoring Canon's
-         * palette and requesting a redraw (1) so Sensor Cleaning draws both its
-         * icon and static label on solid pure black without any green flash. */
+         * palette so M-Film's custom indices NEVER flash green on Sensor Cleaning. */
         peaking_drawn = 0;
         peak_dirty_num = 0;
         palette_black();
         fill_both_vram_black();
         palette_canon();
-        canon_gui_enable_front_buffer(1);
+        canon_gui_enable_front_buffer(0);
     }
     else if (canon_gui_front_buffer_disabled())
     {
         /* Power-off while we still hold Canon's front buffer (before hud_step left LV):
-         * fill BOTH VRAM buffers with opaque COLOR_BLACK (2) BEFORE handing the screen
-         * back to Canon with redraw (1) so Sensor Cleaning redraws its full dialog
-         * (icon + static text) on solid pure black. */
+         * fill ONLY bmp_vram_real() with opaque COLOR_BLACK (2) and leave
+         * bmp_vram_idle() untouched so Canon's already-rendered Sensor Cleaning
+         * dialog (opaque black + static text + icon) in idle VRAM flips cleanly. */
         peaking_drawn = 0;
         peak_dirty_num = 0;
-        fill_both_vram_black();
-        canon_gui_enable_front_buffer(1);
+        fill_real_vram_black();
+        canon_gui_enable_front_buffer(0);
     }
     else
     {
@@ -1548,7 +1562,7 @@ static int film_ui_close()
         fill_both_vram_black();
         palette_canon();
         vram_shown = 0;
-        canon_gui_enable_front_buffer(1);
+        canon_gui_enable_front_buffer(0);
         if (!ml_shutdown_requested && !shutdown_cleaned && DISPLAY_IS_ON)
             bmp_on();
         return 0;
@@ -1635,7 +1649,7 @@ static int film_ui_close()
     fill_both_vram_black();
     palette_canon();
     vram_shown = 0;
-    canon_gui_enable_front_buffer(1);
+    canon_gui_enable_front_buffer(0);
     return 0;
 }
 
@@ -3639,10 +3653,12 @@ static void hud_step()
         else if (!lv && (now - gone_since >= 150) && !get_halfshutter_pressed() &&
                  job_state_ready_to_take_pic() && (now - last_shot_ms > 2500))
         {
-            /* LiveView genuinely stopped (power-off / sensor-cleaning): fill BOTH VRAM
-             * buffers with opaque COLOR_BLACK (2) BEFORE releasing Canon's front buffer
-             * with redraw (1) so Canon redraws the full Sensor Cleaning dialog (both
-             * the animated icon and the static bottom-center text) on solid pure black. */
+            /* LiveView genuinely stopped (power-off / sensor-cleaning): fill ONLY
+             * bmp_vram_real() with opaque COLOR_BLACK (2) to wipe any HUD/peaking
+             * remnants on the front buffer while preserving bmp_vram_idle() untouched
+             * — Canon already rendered its full Sensor Cleaning dialog (opaque black +
+             * static bottom-center text + icon) into idle VRAM during the 150ms hold.
+             * Release front buffer with (0) so Canon flips idle -> real cleanly. */
             int was_hidden = shot_bmp_hidden;
             shot_bmp_hidden = 0;
             shot_visible_since = 0;
@@ -3650,12 +3666,12 @@ static void hud_step()
             peaking_bw_set(0);
             peaking_drawn = 0;
             peak_dirty_num = 0;
-            fill_both_vram_black();
+            fill_real_vram_black();
             dbg("hud: Canon's screen given back after %d ms (left LV)", now - gone_since);
             canon_held = 0;
             gone_since = 0;
             vram_shown = 0;
-            canon_gui_enable_front_buffer(1);
+            canon_gui_enable_front_buffer(0);
             if (was_hidden && DISPLAY_IS_ON) bmp_on();
         }
         else if (!DISPLAY_IS_ON && (now - gone_since >= 2500) &&
@@ -5507,7 +5523,10 @@ static void peaking_erase_dirty(uint8_t *cur_bv)
         peaking_erase_dirty_on(peak_dirty_bv, hi, lo, pw);
     if (cur_bv && cur_bv != peak_dirty_bv)
         peaking_erase_dirty_on(cur_bv, hi, lo, pw);
-    if (idle && idle != peak_dirty_bv && idle != cur_bv)
+    /* Never touch bmp_vram_idle() when leaving LV or shutting down: Canon renders
+     * its Sensor Cleaning dialog into idle VRAM while front buffer is held. */
+    if (lv && display_idle() && !ml_shutdown_requested && !shutdown_cleaned && !filmroll_lv_stop_seen &&
+        idle && idle != peak_dirty_bv && idle != cur_bv)
         peaking_erase_dirty_on(idle, hi, lo, pw);
     peak_dirty_num = 0;
 }
@@ -5568,7 +5587,9 @@ static void peaking_step(int now)
             if ((ml_shutdown_requested || shutdown_cleaned || filmroll_lv_stop_seen) &&
                 canon_gui_front_buffer_disabled())
             {
-                fill_both_vram_black();
+                /* Wipe ONLY front (real) VRAM black so peaking dots vanish instantly
+                 * without erasing Canon's Sensor Cleaning dialog in idle VRAM. */
+                fill_real_vram_black();
                 peak_dirty_num = 0;
                 peaking_drawn = 0;
             }

@@ -370,12 +370,17 @@ static const char *const mode_choices[] = { N_("Basic"), N_("Realistic") };
 /* i18n: mdb */
 static const char *const iso_choices[] = { N_("Free"), N_("Locked"), N_("Auto") };
 static const char *const shootmode_choices[] = { "Av", "M" };
-static const char *const metering_choices[] = { "Evaluative", "Partial", "Spot", "Center-wtd" };
+/* i18n: mdb */
+static const char *const metering_choices[] = { N_("Evaluative"), N_("Partial"), N_("Spot"), N_("Center-wtd") };
 static const char *const focusmode_choices[] = { "AF", "MF", "AF+MF" };
+/* i18n: mdb */
 static const char *const peaking_choices[] = { N_("Off"), "MF", N_("Always") };
-static const char *const peak_color_choices[] = { "Red", "Yellow", "Green", "White" };
-static const char *const peak_sens_choices[] = { "Low", N_("Medium"), "High" };
-static const char *const peak_width_choices[] = { "Thin", N_("Medium"), "Thick" };
+/* i18n: mdb */
+static const char *const peak_color_choices[] = { N_("Red"), N_("Yellow"), N_("Green"), N_("White") };
+/* i18n: mdb */
+static const char *const peak_sens_choices[] = { N_("Low"), N_("Medium"), N_("High") };
+/* i18n: mdb */
+static const char *const peak_width_choices[] = { N_("Thin"), N_("Medium"), N_("Thick") };
 /* i18n: mdb */
 static const char *const flip_choices[] = { N_("Auto"), N_("Normal"), N_("Upside down"), N_("Mirrored") };
 /* i18n: mdb */
@@ -385,19 +390,19 @@ static const char *const size_choices[] = { N_("Small"), N_("Medium"), N_("Large
 static const struct item settings_items[] =
 {
     { N_("Viewfinder"), IT_CHOICE, VS_FINDER, hud_names, FOS_HUD_STYLES, N_("What shows over LiveView while you shoot.") },
-    { "Shooting mode", IT_CHOICE, FS_SHOOT_MODE, shootmode_choices, 2, "Av: aperture priority. M: full manual. Other modes are not supported." },
-    { "Metering mode", IT_CHOICE, FS_METERING, metering_choices, 4, "How the camera measures light across the frame." },
-    { "Focus mode", IT_CHOICE, FS_FOCUS_MODE, focusmode_choices, 3, "AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring." },
-    { "Focus peaking", IT_CHOICE, FS_PEAKING, peaking_choices, 3, "Highlight sharp edges. MF: active in MF and while turning ring in AF+MF." },
-    { "Peaking colour", IT_CHOICE, FS_PEAK_COLOR, peak_color_choices, 4, "Highlight colour for focus peaking dots in LiveView." },
-    { "Peaking sensitivity", IT_CHOICE, FS_PEAK_SENS, peak_sens_choices, 3, "Edge contrast threshold: High catches finer detail, Low shows strongest edges." },
-    { "Peaking thickness", IT_CHOICE, FS_PEAK_WIDTH, peak_width_choices, 3, "Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3)." },
-    { "Release w/o lens", IT_TOGGLE, FS_NO_LENS, 0, 0, "Canon C.Fn-7: allow shutter release with adapted manual lenses." },
+    { N_("Shooting mode"), IT_CHOICE, FS_SHOOT_MODE, shootmode_choices, 2, N_("Av: aperture priority. M: full manual. Other modes are not supported.") },
+    { N_("Metering mode"), IT_CHOICE, FS_METERING, metering_choices, 4, N_("How the camera measures light across the frame.") },
+    { N_("Focus mode"), IT_CHOICE, FS_FOCUS_MODE, focusmode_choices, 3, N_("AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.") },
+    { N_("Focus peaking"), IT_CHOICE, FS_PEAKING, peaking_choices, 3, N_("Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.") },
+    { N_("Peaking colour"), IT_CHOICE, FS_PEAK_COLOR, peak_color_choices, 4, N_("Highlight colour for focus peaking dots in LiveView.") },
+    { N_("Peaking sensitivity"), IT_CHOICE, FS_PEAK_SENS, peak_sens_choices, 3, N_("Edge contrast threshold: High catches finer detail, Low shows strongest edges.") },
+    { N_("Peaking thickness"), IT_CHOICE, FS_PEAK_WIDTH, peak_width_choices, 3, N_("Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).") },
+    { N_("Release w/o lens"), IT_TOGGLE, FS_NO_LENS, 0, 0, N_("Canon C.Fn-7: allow shutter release with adapted manual lenses.") },
     { N_("Exposure simulation"), IT_TOGGLE, FS_EXPSIM, 0, 0, N_("On: LiveView shows the exposure you'll get. Off: bright, to focus a manual lens.") },
     { N_("Print size"), IT_CHOICE, FS_SIZE, size_choices, FOS_SIZES, N_("How big the darkroom develops. Bigger prints zoom in further and take longer.") },
     { N_("Date stamp"), IT_TOGGLE, FS_STAMP, 0, 0, N_("The day it was shot in the corner of each print, like a compact's data back.") },
     { N_("Film mode"), IT_CHOICE, FS_MODE, mode_choices, 2, N_("Basic: a finished roll goes straight to the darkroom. Realistic: rewind it first.") },
-    { N_("Film ISO"), IT_CHOICE, FS_ISO_LOCK, iso_choices, 3, "Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO." },
+    { N_("Film ISO"), IT_CHOICE, FS_ISO_LOCK, iso_choices, 3, N_("Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.") },
     { N_("Flash"), IT_TOGGLE, FS_FLASH, 0, 0, N_("On: a flash that is raised, or on the hot shoe, fires. Off: it never does.") },
     { N_("Manual lens"), IT_PAGE, PAGE_LENS, 0, 0, N_("The aperture of an adapted lens, which the camera can't read.") },
     { N_("Advanced"), IT_PAGE, PAGE_ADVANCED, 0, 0, N_("LEDs, wind lever, start up, screen colour, the debug log.") },
@@ -422,7 +427,7 @@ static const struct item advanced_items[] =
     { N_("Focusing screen"), IT_TOGGLE, FS_FOCUS, 0, 0, N_("A split-image circle, or the rangefinder's patch (decoration only).") },
     { N_("Wind lever"), IT_TOGGLE, FS_WIND, 0, 0, N_("After each frame the viewfinder asks for SET, to wind on.") },
     { N_("Battery in the viewfinder"), IT_TOGGLE, FS_HUD_BATT, 0, 0, N_("A small battery beside the readout.") },
-    { "Battery % in viewfinder", IT_TOGGLE, FS_HUD_BATT_PCT, 0, 0, "Show approximate battery percentage (3-level: 100/30/5%) beside the icon." },
+    { N_("Battery percent in viewfinder"), IT_TOGGLE, FS_HUD_BATT_PCT, 0, 0, N_("Show approximate battery level (100/30/5) beside the icon.") },
     { N_("Start screen"), IT_CHOICE, FS_STARTUP, start_choices, 3, N_("The film shelf when the camera turns on.") },
     { N_("Boot animation"), IT_TOGGLE, FS_BOOTANIM, 0, 0, N_("The aperture opening on the name at power on.") },
     { N_("Page fade"), IT_TOGGLE, FS_FADE, 0, 0, N_("A short fade between the shelf, the darkroom and the prints. Off: they change at once.") },
@@ -879,14 +884,14 @@ static void preview_iso()
     else
         snprintf(b, sizeof(b), "ISO 400");
     fos_text_c(cv, &fos_font_xl, cx, PV_Y + 100, b, mode ? C_ACCENT : C_TEXT, OPAQUE, 0);
-    fos_text_c(cv, &fos_font_xs, cx, PV_Y + 130, mode == 2 ? "AUTO ISO" : mode == 1 ? T("LOCKED") : T("FREE"), C_TEXT3, OPAQUE, 48);
+    fos_text_c(cv, &fos_font_xs, cx, PV_Y + 130, mode == 2 ? T("AUTO ISO") : mode == 1 ? T("LOCKED") : T("FREE"), C_TEXT3, OPAQUE, 48);
     fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 166,
-                  mode == 2 ? "Camera selects ISO automatically" :
-                  mode == 1 ? T("A film has one speed: turn") : "Adjust ISO freely with Left / Right",
+                  mode == 2 ? T("Camera selects ISO automatically") :
+                  mode == 1 ? T("A film has one speed: turn") : T("Adjust ISO freely with Left / Right"),
                   C_TEXT2, OPAQUE, 0, PV_W - 16);
     fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 188,
-                  mode == 2 ? "for the current scene brightness." :
-                  mode == 1 ? T("the dial and it comes back.") : "and view it live in the finder.",
+                  mode == 2 ? T("for the current scene brightness.") :
+                  mode == 1 ? T("the dial and it comes back.") : T("and view it live in the finder."),
                   C_TEXT2, OPAQUE, 0, PV_W - 16);
     preview_caption(T("FILM ISO"));
 }
@@ -896,11 +901,11 @@ static void preview_shoot_mode()
     int cx = PV_X + PV_W / 2, manual = fos_port_get(FS_SHOOT_MODE) == 1;
     fos_rrect_line(cv, cx - 44, PV_Y + 38, 88, 64, 12, 2, C_ACCENT, OPAQUE);
     fos_text_c(cv, &fos_font_xl, cx, PV_Y + 85, manual ? "M" : "Av", C_TEXT, OPAQUE, 0);
-    fos_text_c(cv, &fos_font_xs, cx, PV_Y + 124, manual ? "MANUAL EXPOSURE" : "APERTURE PRIORITY", C_ACCENT, OPAQUE, 32);
-    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 156, "Wheel: Aperture", C_TEXT2, OPAQUE, 0, FOS_BIG(FOS_W, PV_W - 24));
-    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 178, manual ? "Up / Down: Shutter speed" : "Up / Down: Exposure comp", C_TEXT2, OPAQUE, 0, FOS_BIG(FOS_W, PV_W - 24));
-    fos_text_cfit(cv, &fos_font_xs, cx, PV_Y + 206, "SET: QUICK MENU  " T_DOT "  PHOTO MODE", C_TEXT3, OPAQUE, 16, FOS_BIG(FOS_W, PV_W - 24));
-    preview_caption("SHOOTING MODE");
+    fos_text_c(cv, &fos_font_xs, cx, PV_Y + 124, manual ? T("MANUAL EXPOSURE") : T("APERTURE PRIORITY"), C_ACCENT, OPAQUE, 32);
+    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 156, T("Wheel: Aperture"), C_TEXT2, OPAQUE, 0, FOS_BIG(FOS_W, PV_W - 24));
+    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 178, manual ? T("Up / Down: Shutter speed") : T("Up / Down: Exposure comp"), C_TEXT2, OPAQUE, 0, FOS_BIG(FOS_W, PV_W - 24));
+    fos_text_cfit(cv, &fos_font_xs, cx, PV_Y + 206, T("SET: QUICK MENU  " T_DOT "  PHOTO MODE"), C_TEXT3, OPAQUE, 16, FOS_BIG(FOS_W, PV_W - 24));
+    preview_caption(T("SHOOTING MODE"));
 }
 
 static void preview_metering()
@@ -930,13 +935,16 @@ static void preview_metering()
     {
         fos_rrect_line(cv, cx - 26, cy - 16, 52, 32, 6, 2, C_ACCENT, OPAQUE);
     }
-    static const char *const titles[4] = { "EVALUATIVE", "PARTIAL", "SPOT", "CENTER-WEIGHTED" };
-    static const char *const line1[4]  = { "Measures the whole frame", "Measures the center area", "Measures a tiny center spot", "Averages whole frame with" };
-    static const char *const line2[4]  = { "with focus-point weighting.", "for backlit subjects.", "for high-contrast scenes.", "priority on the center." };
-    fos_text_c(cv, &fos_font_xs, cx, PV_Y + 132, titles[m], C_ACCENT, OPAQUE, 32);
-    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 164, line1[m], C_TEXT2, OPAQUE, 0, FOS_BIG(FOS_W, PV_W - 20));
-    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 186, line2[m], C_TEXT2, OPAQUE, 0, FOS_BIG(FOS_W, PV_W - 20));
-    preview_caption("METERING MODE");
+    /* i18n: xs */
+    static const char *const titles[4] = { N_("EVALUATIVE"), N_("PARTIAL"), N_("SPOT"), N_("CENTER-WEIGHTED") };
+    /* i18n: sm */
+    static const char *const line1[4]  = { N_("Measures the whole frame"), N_("Measures the center area"), N_("Measures a tiny center spot"), N_("Averages whole frame with") };
+    /* i18n: sm */
+    static const char *const line2[4]  = { N_("with focus-point weighting."), N_("for backlit subjects."), N_("for high-contrast scenes."), N_("priority on the center.") };
+    fos_text_c(cv, &fos_font_xs, cx, PV_Y + 132, T(titles[m]), C_ACCENT, OPAQUE, 32);
+    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 164, T(line1[m]), C_TEXT2, OPAQUE, 0, FOS_BIG(FOS_W, PV_W - 20));
+    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 186, T(line2[m]), C_TEXT2, OPAQUE, 0, FOS_BIG(FOS_W, PV_W - 20));
+    preview_caption(T("METERING MODE"));
 }
 
 static void preview_lens()

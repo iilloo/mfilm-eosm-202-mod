@@ -1,6 +1,5 @@
 # M-Film Canon in Chinese (Simplified): each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 不到一分钟
 
@@ -604,15 +603,6 @@ Realistic
 Basic
 基本
 
-Dial in Av
-Av 下转盘
-
-Up / Down
-上 / 下
-
-Menu only
-仅菜单
-
 When no film
 没有胶卷时
 
@@ -669,9 +659,6 @@ Basic: a finished roll goes straight to the darkroom. Realistic: rewind it first
 
 Film ISO
 胶片 ISO
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-锁定：装着胶卷时 ISO 保持胶片的值。自由：随意调整。
 
 Flash
 闪光灯
@@ -732,12 +719,6 @@ Widest aperture
 
 Your manual lens' widest f-stop: the ring stops there.
 你的手动镜头的最大光圈：光圈环在此停止。
-
-Aperture control
-光圈控制
-
-How to turn the aperture ring in LiveView.
-在实时取景中如何转动光圈环。
 
 LEDs on half-press
 半按时 LED
@@ -964,14 +945,8 @@ FREE
 A film has one speed: turn
 胶片只有一个感光度：
 
-Loading a roll sets the film's ISO;
-装片会设定胶片的 ISO；
-
 the dial and it comes back.
 转动转盘，它会恢复。
-
-the dial changes it after that.
-之后可用转盘更改。
 
 FILM ISO
 胶片 ISO
@@ -1356,3 +1331,184 @@ Cine night film, tungsten blue
 
 Kodak's new cine daylight stock
 Kodak 新款电影日光片
+
+# Custom EOS M features
+Evaluative
+评价测光
+
+Partial
+局部测光
+
+Spot
+点测光
+
+Center-wtd
+中央重点
+
+Red
+红色
+
+Yellow
+黄色
+
+Green
+绿色
+
+White
+白色
+
+Low
+低
+
+High
+高
+
+Thin
+细
+
+Thick
+粗
+
+Shooting mode
+拍摄模式
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av：光圈优先。M：全手动。不支持其他模式。
+
+Metering mode
+测光模式
+
+How the camera measures light across the frame.
+决定相机如何测量画面亮度。
+
+Focus mode
+对焦模式
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF：自动对焦。MF：手动对焦。AF+MF：自动对焦后可手动微调。
+
+Focus peaking
+峰值对焦
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+高亮合焦边缘。MF：在手动对焦及 AF+MF 转动对焦环时启用。
+
+Peaking colour
+峰值颜色
+
+Highlight colour for focus peaking dots in LiveView.
+实时取景中峰值对焦边缘的高亮颜色。
+
+Peaking sensitivity
+峰值灵敏度
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+边缘反差阈值：高可捕捉更细细节，低仅显示最锐利边缘。
+
+Peaking thickness
+峰值粗细
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+合焦边缘高亮点的大小：细（1px）、中（2x2）、粗（3x3）。
+
+Release w/o lens
+无镜头释放快门
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+佳能 C.Fn-7：允许使用转接手动镜头时释放快门。
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+自由：左右键调 ISO。锁定：胶卷感光度。自动：相机自动 ISO。
+
+Battery percent in viewfinder
+取景器电量百分比
+
+Show approximate battery level (100/30/5) beside the icon.
+在电池图标旁显示估算电量百分比（三档：100/30/5）。
+
+AUTO ISO
+自动 ISO
+
+Camera selects ISO automatically
+相机根据当前场景亮度
+
+Adjust ISO freely with Left / Right
+使用左右键自由调节 ISO
+
+for the current scene brightness.
+自动选择合适的感光度。
+
+and view it live in the finder.
+并在取景器中实时查看。
+
+MANUAL EXPOSURE
+全手动曝光
+
+APERTURE PRIORITY
+光圈优先
+
+Wheel: Aperture
+拨盘：调节光圈
+
+Up / Down: Shutter speed
+上下键：调节快门速度
+
+Up / Down: Exposure comp
+上下键：调节曝光补偿
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET：快捷菜单  ·  拍照模式
+
+SHOOTING MODE
+拍摄模式
+
+EVALUATIVE
+评价测光
+
+PARTIAL
+局部测光
+
+SPOT
+点测光
+
+CENTER-WEIGHTED
+中央重点平均测光
+
+Measures the whole frame
+测量整个画面的光线
+
+Measures the center area
+重点测量画面中央区域
+
+Measures a tiny center spot
+精准测量画面中心极小区域
+
+Averages whole frame with
+对整个画面进行平均测光
+
+with focus-point weighting.
+并结合对焦点权重。
+
+for backlit subjects.
+适合逆光拍摄主体。
+
+for high-contrast scenes.
+适合高反差光比场景。
+
+priority on the center.
+并偏重画面中央区域。
+
+METERING MODE
+测光模式
+
+LENS
+镜头
+
+EXTEND LENS
+请伸出镜头
+
+Rotate the lens barrel to the shooting position
+请旋转镜筒至拍摄位置以解锁取景器
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+伸出后取景器将自动开启

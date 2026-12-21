@@ -411,7 +411,7 @@ def film_os_objects():
     objs = ["filmroll", "fos_gfx", "fos_film", "fos_ui", "fos_shelf", "fos_spr", "fos_pages", "fos_hud", "fos_print", "fos_lang"]
     objs += ["fos_nodark"] if NO_DARKROOM else ["fos_dark", "fos_dev", "fos_lab", "fos_looks", "fos_jpeg"]
     if CORE:
-        objs += ["corekeys", "filmhook"]
+        objs = ["filmhook"] + objs + ["corekeys"]
     return objs
 
 

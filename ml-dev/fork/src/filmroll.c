@@ -1208,6 +1208,7 @@ static void eosm_icu_keys_step(void)
 
 static void boot_curtain_finish(int brief_ready)
 {
+    static int curtain_logged = 0;
     if (!filmroll_boot_curtain_done)
     {
         filmroll_boot_stage = 5;
@@ -1217,6 +1218,13 @@ static void boot_curtain_finish(int brief_ready)
     }
     for (int i = 0; i < 10 && !filmroll_boot_curtain_stopped; i++)
         msleep(10);
+    if (!curtain_logged)
+    {
+        curtain_logged = 1;
+        dbg("boot curtain: t_disp=%d t_init=%d flags=%d t_draw=%d wipes=%d",
+            filmroll_boot_t_disp, filmroll_boot_t_init, filmroll_boot_init_flags,
+            filmroll_boot_t_draw, filmroll_boot_wipes);
+    }
 }
 
 static void film_ui_open(int chained)
@@ -2659,6 +2667,10 @@ static int cam_lang()
         said = canon_lang;
         dbg("language: Canon's menu language is %d", canon_lang);
     }
+    /* EOS M 2.0.2 PROP_LANGUAGE: 12 = Simplified Chinese (verified in FILMROLL.LOG),
+     * 13 = Traditional Chinese. */
+    if (canon_lang == 12) return FOS_LANG_ZHCN;
+    if (canon_lang == 13) return FOS_LANG_ZHTW;
     return -1;
 }
 
@@ -4547,9 +4559,6 @@ static void filmroll_init()
     dbg("init: M-Film " MFILM_VERSION ", fork build %s %s, roll %d loaded %d shot %d/%d, startup %d hud %d",
         __DATE__, __TIME__, roll_number, roll_loaded, frames_shot, roll_exposures,
         startup_picker, hud_enabled);
-    dbg("boot curtain: t_disp=%d t_init=%d flags=%d t_draw=%d wipes=%d",
-        filmroll_boot_t_disp, filmroll_boot_t_init, filmroll_boot_init_flags,
-        filmroll_boot_t_draw, filmroll_boot_wipes);
 }
 
 /* The film OS's fonts are a file on the card (see fos_gfx.h): kept in

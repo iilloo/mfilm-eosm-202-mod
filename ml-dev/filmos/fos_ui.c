@@ -635,10 +635,10 @@ static void lens_enter()
      * whose indices 5/6/7 map to bright green in Canon's default palette on power-off. */
     memset(ui_bg, fos_ix(C_BG), FOS_W * FOS_H);
     ui_to_bg(1);
-    ui_status_bar("LENS");
+    ui_status_bar(T("LENS"));
     fos_fill(cv, 24, STATUS_H, FOS_W - 48, 1, C_LINE);
-    fos_text_c(cv, &fos_font_lg, 360, 304, "EXTEND LENS", C_TEXT, OPAQUE, 48);
-    fos_text_c(cv, &fos_font_sm, 360, 336, "Rotate the lens barrel to the shooting position", C_TEXT2, OPAQUE, 0);
+    fos_text_c(cv, &fos_font_lg, 360, 304, T("EXTEND LENS"), C_TEXT, OPAQUE, 48);
+    fos_text_c(cv, &fos_font_sm, 360, 336, T("Rotate the lens barrel to the shooting position"), C_TEXT2, OPAQUE, 0);
     const char *lname = fos_port_lens_name();
     if (lname && lname[0] && strcmp(lname, "Lens") != 0)
     {
@@ -650,7 +650,7 @@ static void lens_enter()
         fos_disc(cv, (lx + 12) * 256, 370 * 256, 3 * 256, C_ACCENT, OPAQUE);
         fos_text(cv, &fos_font_xs, lx + 22, 375, lname, C_TEXT3, OPAQUE, 16);
     }
-    fos_text_c(cv, &fos_font_xs, 360, HINTS_Y + 23, "VIEWFINDER WILL OPEN AUTOMATICALLY", C_TEXT3, OPAQUE, 32);
+    fos_text_c(cv, &fos_font_xs, 360, HINTS_Y + 23, T("VIEWFINDER WILL OPEN AUTOMATICALLY"), C_TEXT3, OPAQUE, 32);
     ui_to_bg(0);
     memcpy(cv->px, ui_bg, FOS_W * FOS_H);
     ui_damage_all();

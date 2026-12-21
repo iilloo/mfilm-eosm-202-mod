@@ -1512,3 +1512,15 @@ Gire o corpo da lente para a posição de disparo
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 O VISOR ABRIRÁ AUTOMATICAMENTE
+
+Crisp colour
+Cor nítida
+
+Leica B&W
+Leica P&B
+
+Peaking style
+Estilo do peaking
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+Cor nítida: contorno fino a cores. Leica P&B: LiveView monocromático com peaking a cores.

@@ -1512,3 +1512,15 @@ Drehen Sie den Objektivtubus in die Aufnahmeposition
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 SUCHER ÖFFNET SICH AUTOMATISCH
+
+Crisp colour
+Scharfe Farbe
+
+Leica B&W
+Leica S/W
+
+Peaking style
+Peaking-Stil
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+Scharfe Farbe: feine Farbkontur. Leica S/W: Schwarzweiß-LiveView mit Farb-Peaking.

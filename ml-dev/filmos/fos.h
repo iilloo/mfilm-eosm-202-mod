@@ -146,6 +146,7 @@ enum
     FS_METERING,        /* camera metering mode: 0 = Evaluative, 1 = Partial, 2 = Spot, 3 = Center-weighted */
     FS_FOCUS_MODE,      /* camera focus mode: 0 = AF, 1 = MF, 2 = AF+MF */
     FS_PEAKING,         /* focus peaking overlay: 0 = Off, 1 = MF (incl. AF+MF ring turn), 2 = Always */
+    FS_PEAK_STYLE,      /* focus peaking style: 0 = Crisp colour, 1 = Leica B&W (mono LV + colour peaking) */
     FS_PEAK_COLOR,      /* focus peaking colour: 0 = Red, 1 = Yellow, 2 = Green, 3 = White */
     FS_PEAK_SENS,       /* focus peaking sensitivity: 0 = Low, 1 = Medium, 2 = High */
     FS_PEAK_WIDTH,      /* focus peaking edge width: 0 = Thin (1px), 1 = Medium (2x2), 2 = Thick (3x3) */

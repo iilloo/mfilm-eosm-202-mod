@@ -116,6 +116,7 @@ static CONFIG_INT("filmroll.shootmode", shoot_mode_pref,  0);   /* 0 = Av, 1 = M
 static CONFIG_INT("filmroll.metering",  metering_pref,    0);   /* 0 = Evaluative, 1 = Partial, 2 = Spot, 3 = Center-wtd */
 static CONFIG_INT("filmroll.focus_mode", focus_mode_pref, 0);   /* 0 = AF, 1 = MF, 2 = AF+MF */
 static CONFIG_INT("filmroll.peaking",   peaking_mode,     0);   /* 0 = Off, 1 = MF (incl. AF+MF ring), 2 = Always */
+static CONFIG_INT("filmroll.peak_style", peaking_style,   0);   /* 0 = Crisp colour, 1 = Leica B&W */
 static CONFIG_INT("filmroll.peak_col",  peaking_color,    0);   /* 0 = Red, 1 = Yellow, 2 = Green, 3 = White */
 static CONFIG_INT("filmroll.peak_sens", peaking_sens,     1);   /* 0 = Low, 1 = Medium, 2 = High */
 static CONFIG_INT("filmroll.peak_width", peaking_width,   1);   /* 0 = Thin (1px), 1 = Med (2x2), 2 = Thick (3x3) */
@@ -1004,8 +1005,9 @@ static void palette_fade_to_black(void)
  * hardware palette entries, making the AF box appear semi-transparent. */
 static void hud_palette_ensure_opaque(int log_drift)
 {
-    static const uint8_t key_ix[6] = {
-        COLOR_WHITE, COLOR_BLACK, COLOR_GREEN2, COLOR_RED, COLOR_DARK_RED, COLOR_YELLOW
+    static const uint8_t key_ix[8] = {
+        COLOR_WHITE, COLOR_BLACK, COLOR_GREEN2, COLOR_GREEN1,
+        COLOR_RED, COLOR_DARK_RED, COLOR_YELLOW, COLOR_ORANGE
     };
     static int drift_logs = 0;
     if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned) return;
@@ -1019,7 +1021,7 @@ static void hud_palette_ensure_opaque(int log_drift)
         drift_idx = 0;
         drift_hw = hw0;
     }
-    for (int k = 0; k < 6 && !drifted; k++)
+    for (int k = 0; k < 8 && !drifted; k++)
     {
         int idx = key_ix[k];
         uint32_t hw = shamem_read(LCD_Palette[3 * idx]);
@@ -1033,7 +1035,7 @@ static void hud_palette_ensure_opaque(int log_drift)
     if (!drifted) return;
     EngDrvOut(LCD_Palette[0], 0);
     EngDrvOut(LCD_Palette[0x300], 0);
-    for (int k = 0; k < 6; k++)
+    for (int k = 0; k < 8; k++)
     {
         int idx = key_ix[k];
         uint32_t v = (LCD_Palette[3 * idx + 2] & 0x00FFFFFFu) | 0x3F000000u;
@@ -1226,9 +1228,37 @@ static void boot_curtain_finish(int brief_ready)
     }
 }
 
+/* DIGIC 5 LiveView hardware saturation register (0xC0F140c4): 0x0000 = pure
+ * monochrome EVF/LCD preview (Leica / cinema-monitor style, 0% CPU, 30 fps,
+ * never affects RAW/JPEG capture); 0x8080 = normal colour LiveView. */
+static int peaking_bw_active = 0;
+static void peaking_bw_set(int enable)
+{
+    if (enable)
+    {
+        if (!lv || !DISPLAY_IS_ON || lens_info.job_state || ml_shutdown_requested) return;
+        int cur = (int) shamem_read(0xC0F140c4) & 0xFF;
+        if (cur != 0)
+            EngDrvOutLV(0xC0F140c4, 0x0000);
+        peaking_bw_active = 1;
+    }
+    else if (peaking_bw_active)
+    {
+        if (lv && !lens_info.job_state)
+        {
+            if (ml_shutdown_requested)
+                EngDrvOut(0xC0F140c4, 0x8080);
+            else
+                EngDrvOutLV(0xC0F140c4, 0x8080);
+        }
+        peaking_bw_active = 0;
+    }
+}
+
 static void film_ui_open(int chained)
 {
     int from_boot = !filmroll_boot_curtain_done;
+    peaking_bw_set(0);
     boot_curtain_finish(0);
     NotifyBoxHide();
 #if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
@@ -1393,6 +1423,7 @@ static void filmroll_shutdown_cleanup(void)
 {
     if (shutdown_cleaned) return;
     shutdown_cleaned = 1;
+    peaking_bw_set(0);
     lens_retract_icu_detected = 0;
     boot_black_locked = 0;
 #if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
@@ -2667,6 +2698,7 @@ static int *setting_var(int s)
         case FS_METERING:   return &metering_pref;
         case FS_FOCUS_MODE: return &focus_mode_pref;
         case FS_PEAKING:    return &peaking_mode;
+        case FS_PEAK_STYLE: return &peaking_style;
         case FS_PEAK_COLOR: return &peaking_color;
         case FS_PEAK_SENS:  return &peaking_sens;
         case FS_PEAK_WIDTH: return &peaking_width;
@@ -2732,6 +2764,7 @@ int fos_port_get(int s)
     if (s == FS_METERING) return COERCE(metering_pref, 0, 3);
     if (s == FS_FOCUS_MODE) return COERCE(focus_mode_pref, 0, 2);
     if (s == FS_PEAKING) return COERCE(peaking_mode, 0, 2);
+    if (s == FS_PEAK_STYLE) return COERCE(peaking_style, 0, 1);
     if (s == FS_PEAK_COLOR) return COERCE(peaking_color, 0, 3);
     if (s == FS_PEAK_SENS) return COERCE(peaking_sens, 0, 2);
     if (s == FS_PEAK_WIDTH) return COERCE(peaking_width, 0, 2);
@@ -5312,41 +5345,50 @@ static void camera_ctrl_step()
 }
 
 /* Fast 2D 1-pixel Laplacian high-pass YUV luma focus peaking (~5-8 ms/frame on 3x3 grid).
- * |2*Yc - Yl - Yr| + |2*Yc - Yu - Yd| cancels linear blur gradients to 0 and highlights
- * ONLY truly crisp, in-focus micro-contrast edges, with adjustable edge thickness (1x1/2x2/3x3).
- * Modes: 0 = Off, 1 = MF (pure MF or turning focus ring in AF+MF), 2 = Always.
+ * Full-horizontal (x+=1) split-axis 2nd-derivative MAX(|2Yc-Yl-Yr|, |2Yc-Yu-Yd|) with
+ * 1st-derivative blur suppression, dark-shadow gate, and dual-intensity shading.
+ * Peaking flows freely inside the AF box (only skipping non-zero HUD/AF stroke pixels).
+ * Modes:   0 = Off, 1 = MF (pure MF or turning focus ring in AF+MF), 2 = Always.
+ * Styles:  0 = Crisp colour, 1 = Leica B&W (0%-CPU DIGIC 5 mono LiveView + colour peaking).
  * Colours: 0 = Red, 1 = Yellow, 2 = Green, 3 = White. Sens: 0 = Low, 1 = Med, 2 = High.
- * Width:   0 = Thin (1px), 1 = Medium (2x2), 2 = Thick (3x3). */
-#define PEAK_MAX_DIRTY 12000
+ * Width:   0 = Thin (1x1 full-res), 1 = Medium (2x2), 2 = Thick (3x3). */
+#define PEAK_MAX_DIRTY 16000
 static uint32_t *peak_dirty_off = 0;
 static int peak_dirty_num = 0;
-static uint8_t peak_dirty_col = 0;
+static uint8_t peak_dirty_col_hi = 0;
+static uint8_t peak_dirty_col_lo = 0;
 static int peak_dirty_pw = 1;
 static uint8_t *peak_dirty_bv = 0;
 static int peak_x_lut[720];
 static int peak_x_lut_lw = 0;
 
-static void peaking_erase_dirty_on(uint8_t *bv, uint8_t col, int pw)
+static inline void peak_clr_px(uint8_t *p, uint8_t hi, uint8_t lo)
+{
+    uint8_t v = *p;
+    if (v == hi || v == lo) *p = 0;
+}
+
+static void peaking_erase_dirty_on(uint8_t *bv, uint8_t hi, uint8_t lo, int pw)
 {
     if (!bv || !peak_dirty_off || peak_dirty_num <= 0) return;
     for (int i = 0; i < peak_dirty_num; i++)
     {
         uint8_t *p = bv + peak_dirty_off[i];
-        if (p[0] == col) p[0] = 0;
+        peak_clr_px(p, hi, lo);
         if (pw >= 2)
         {
-            if (p[1] == col) p[1] = 0;
+            peak_clr_px(p + 1, hi, lo);
             uint8_t *p1 = p + BMPPITCH;
-            if (p1[0] == col) p1[0] = 0;
-            if (p1[1] == col) p1[1] = 0;
+            peak_clr_px(p1, hi, lo);
+            peak_clr_px(p1 + 1, hi, lo);
             if (pw >= 3)
             {
-                if (p[2] == col) p[2] = 0;
-                if (p1[2] == col) p1[2] = 0;
+                peak_clr_px(p + 2, hi, lo);
+                peak_clr_px(p1 + 2, hi, lo);
                 uint8_t *p2 = p1 + BMPPITCH;
-                if (p2[0] == col) p2[0] = 0;
-                if (p2[1] == col) p2[1] = 0;
-                if (p2[2] == col) p2[2] = 0;
+                peak_clr_px(p2, hi, lo);
+                peak_clr_px(p2 + 1, hi, lo);
+                peak_clr_px(p2 + 2, hi, lo);
             }
         }
     }
@@ -5355,19 +5397,20 @@ static void peaking_erase_dirty_on(uint8_t *bv, uint8_t col, int pw)
 static void peaking_erase_dirty(uint8_t *cur_bv)
 {
     if (peak_dirty_num <= 0) return;
-    uint8_t col = peak_dirty_col;
+    uint8_t hi = peak_dirty_col_hi;
+    uint8_t lo = peak_dirty_col_lo;
     int pw = peak_dirty_pw;
     if (peak_dirty_bv)
-        peaking_erase_dirty_on(peak_dirty_bv, col, pw);
+        peaking_erase_dirty_on(peak_dirty_bv, hi, lo, pw);
     if (cur_bv && cur_bv != peak_dirty_bv)
-        peaking_erase_dirty_on(cur_bv, col, pw);
+        peaking_erase_dirty_on(cur_bv, hi, lo, pw);
     peak_dirty_num = 0;
 }
 
 static void peaking_step(int now)
 {
     static int last_fdist = -1;
-    static int adapt_thr = 42, thr_inc = 1, prev_thr_dir = 0, last_sens = -1;
+    static int adapt_thr = 28, thr_inc = 1, prev_thr_dir = 0, last_sens = -1;
     int fdist = lens_info.focus_dist;
     if (last_fdist >= 0 && fdist != last_fdist && lv_focus_status != 3)
         mf_ring_until = now + 2500;
@@ -5390,27 +5433,33 @@ static void peaking_step(int now)
     }
 
     uint8_t *bv = bmp_vram();
-    if (!bv) return;
+    if (!bv) { peaking_bw_set(0); return; }
     int sens = COERCE(peaking_sens, 0, 2);
+    int style = COERCE(peaking_style, 0, 1);
     int pw = COERCE(peaking_width, 0, 2) + 1;   /* 1 = 1x1, 2 = 2x2, 3 = 3x3 */
-    /* Magic Lantern zebra.c percentile adaptive thresholds (in 0.1% units) + noise floor:
-     * Low = 0.6%, Med = 1.4%, High = 2.8% sharpest D2xy Laplacian pixels. */
-    static const int floor_tbl[3] = { 38, 26, 18 };
+    /* Percentile adaptive thresholds (in 0.1% units) + noise floor for split-axis D2:
+     * Low = 0.6%, Med = 1.4%, High = 2.8% sharpest in-focus micro-contrast edges. */
+    static const int floor_tbl[3] = { 26, 18, 12 };
     static const int pthr_tbl[3]  = {  6, 14, 28 };
     if (sens != last_sens)
     {
-        adapt_thr = floor_tbl[sens] + 10;
+        adapt_thr = floor_tbl[sens] + 8;
         thr_inc = 1;
         prev_thr_dir = 0;
         last_sens = sens;
     }
-    uint8_t pcol = (peaking_color == 1) ? hud_pal.yellow
-                 : (peaking_color == 2) ? hud_pal.green
-                 : (peaking_color == 3) ? hud_pal.white
-                 : hud_pal.red;
+    uint8_t pcol_hi = (peaking_color == 1) ? hud_pal.yellow
+                    : (peaking_color == 2) ? hud_pal.green
+                    : (peaking_color == 3) ? hud_pal.white
+                    : hud_pal.red;
+    uint8_t pcol_lo = (peaking_color == 1) ? COLOR_ORANGE
+                    : (peaking_color == 2) ? COLOR_GREEN1
+                    : (peaking_color == 3) ? hud_pal.gray[60]
+                    : hud_pal.dark_red;
 
     if (!want)
     {
+        peaking_bw_set(0);
         if (peaking_drawn || peak_dirty_num > 0)
         {
             peaking_erase_dirty(bv);
@@ -5420,6 +5469,9 @@ static void peaking_step(int now)
         return;
     }
 
+    /* Style 1 (Leica B&W): engage 0%-CPU hardware monochrome LiveView; Style 0: colour. */
+    peaking_bw_set(style == 1);
+
     if (!peak_dirty_off)
     {
         peak_dirty_off = malloc(PEAK_MAX_DIRTY * sizeof(uint32_t));
@@ -5428,8 +5480,6 @@ static void peaking_step(int now)
 
     struct vram_info *lv_v = get_yuv422_vram();
     if (!lv_v || !lv_v->vram || lv_v->width < 320 || lv_v->height < 240) return;
-    /* Match Magic Lantern zebra.c: read completed LiveView display buffer via CACHEABLE
-     * for fast, tear-free 2x2 scanning (falling back to lv_v->vram if unavailable). */
     uint32_t disp_addr = (uint32_t) YUV422_LV_BUFFER_DISPLAY_ADDR;
     const uint8_t *yuv = (const uint8_t *) (disp_addr ? CACHEABLE(disp_addr) : CACHEABLE(lv_v->vram));
     int lw = lv_v->width, lh = lv_v->height, lp = lv_v->pitch;
@@ -5451,24 +5501,17 @@ static void peaking_step(int now)
 
     int max_x = (roll_loaded && hud_style == FOS_HUD_CLASSIC) ? 648 : 712;
     int max_y = qmenu_open ? 348 : (roll_loaded && hud_style == FOS_HUD_CLASSIC ? 429 : 434);
+    int y_step = (pw == 1) ? 1 : 2;
 
-    /* Protect single-point AF box rect so peaking never collides with white/green/red AF box */
-    int afx = af_box_x, afy = af_box_y;
-    af_box_clamp(&afx, &afy);
-    int afsz = COERCE(af_box_size, 0, 4);
-    int af_x0 = afx - af_box_w_px[afsz] / 2 - 14;
-    int af_x1 = afx + af_box_w_px[afsz] / 2 + 14;
-    int af_y0 = afy - af_box_h_px[afsz] / 2 - 14;
-    int af_y1 = afy + af_box_h_px[afsz] / 2 + 14;
-
-    /* Magic Lantern native peak_d2xy (2nd-derivative Laplacian) + filter_edges
-     * (1st-derivative suppression) + gentle dark-shadow floor on a crisp 2x2 grid. */
+    /* Full-horizontal x+=1 split-axis 2nd-derivative peaking with dual-intensity shading.
+     * No AF-box dead zone: peaking renders inside the AF box while br0[x]==0 preserves
+     * the 2-3px AF brackets and HUD strokes untouched. */
     int thresh = adapt_thr;
     int n_over = 0;
-    int n_total = ((max_y - 44) / 2) * ((max_x - 6) / 2);
+    int n_total = ((max_y - 44) / y_step) * (max_x - 6);
     if (n_total < 1) n_total = 1;
     int dirty = 0;
-    for (int y = 44; y < max_y; y += 2)
+    for (int y = 44; y < max_y; y += y_step)
     {
         int ly = (y * lh) / 480;
         if (ly < 1) ly = 1;
@@ -5480,21 +5523,22 @@ static void peaking_step(int now)
         uint8_t *br0 = bv + row_off;
         uint8_t *br1 = (pw >= 2) ? (br0 + BMPPITCH) : 0;
         uint8_t *br2 = (pw >= 3) ? (br1 + BMPPITCH) : 0;
-        int in_af_y = (y + 2 >= af_y0 && y <= af_y1);
-        for (int x = 6; x < max_x; x += 2)
+        for (int x = 6; x < max_x; x++)
         {
-            if (in_af_y && x + 2 >= af_x0 && x <= af_x1) continue;
-            if (br0[x] != 0) continue;  /* preserve HUD/AF/Q.MENU */
+            if (br0[x] != 0) continue;  /* preserve HUD / AF brackets / Q.MENU */
             int ox = peak_x_lut[x];
             int yc = (int) yr[ox];
             int xl = (int) yr[ox - 2];
             int xr = (int) yr[ox + 2];
+            int d2x = (yc << 1) - xl - xr;
+            if (d2x < 0) d2x = -d2x;
             int yuv_u = (int) yu[ox];
             int yuv_d = (int) yd[ox];
-            int d2 = (yc << 2) - xl - xr - yuv_u - yuv_d;
-            int e = (d2 < 0) ? -d2 : d2;
+            int d2y = (yc << 1) - yuv_u - yuv_d;
+            if (d2y < 0) d2y = -d2y;
+            int e = (d2x > d2y) ? d2x : d2y;
             if (e < thresh) continue;
-            /* ML filter_edges: suppress false positives on blurry high-contrast borders */
+            /* 1st-derivative suppression rejects blurry high-contrast transitions */
             int d1x = xr - xl; if (d1x < 0) d1x = -d1x;
             int d1y = yuv_d - yuv_u; if (d1y < 0) d1y = -d1y;
             int d1 = (d1x > d1y) ? d1x : d1y;
@@ -5504,26 +5548,28 @@ static void peaking_step(int now)
 
             n_over++;
             if (dirty >= PEAK_MAX_DIRTY) continue;
+            uint8_t col = (e >= eff_thr + (eff_thr >> 1)) ? pcol_hi : pcol_lo;
             peak_dirty_off[dirty++] = row_off + (uint32_t) x;
-            br0[x] = pcol;
+            br0[x] = col;
             if (pw >= 2)
             {
-                if (br0[x + 1] == 0) br0[x + 1] = pcol;
-                if (br1[x]     == 0) br1[x]     = pcol;
-                if (br1[x + 1] == 0) br1[x + 1] = pcol;
+                if (br0[x + 1] == 0) br0[x + 1] = col;
+                if (br1[x]     == 0) br1[x]     = col;
+                if (br1[x + 1] == 0) br1[x + 1] = col;
                 if (pw >= 3)
                 {
-                    if (br0[x + 2] == 0) br0[x + 2] = pcol;
-                    if (br1[x + 2] == 0) br1[x + 2] = pcol;
-                    if (br2[x]     == 0) br2[x]     = pcol;
-                    if (br2[x + 1] == 0) br2[x + 1] = pcol;
-                    if (br2[x + 2] == 0) br2[x + 2] = pcol;
+                    if (br0[x + 2] == 0) br0[x + 2] = col;
+                    if (br1[x + 2] == 0) br1[x + 2] = col;
+                    if (br2[x]     == 0) br2[x]     = col;
+                    if (br2[x + 1] == 0) br2[x + 1] = col;
+                    if (br2[x + 2] == 0) br2[x + 2] = col;
                 }
             }
         }
     }
     peak_dirty_num = dirty;
-    peak_dirty_col = pcol;
+    peak_dirty_col_hi = pcol_hi;
+    peak_dirty_col_lo = pcol_lo;
     peak_dirty_pw = pw;
     peak_dirty_bv = bv;
 
@@ -5537,7 +5583,7 @@ static void peaking_step(int now)
     {
         if (dir == prev_thr_dir) thr_inc = MIN(thr_inc + 1, 4);
         else thr_inc = 1;
-        adapt_thr = COERCE(adapt_thr + dir * thr_inc, floor_tbl[sens], 240);
+        adapt_thr = COERCE(adapt_thr + dir * thr_inc, floor_tbl[sens], 160);
         prev_thr_dir = dir;
     }
     else
@@ -5843,7 +5889,11 @@ static void filmroll_task()
             hud_stale = 1;
 
         if (hud_dirty || hud_fast_dirty || hud_stale || shot_bmp_hidden || (k % 5 == 0))
+        {
+            if (peak_dirty_num > 0 && (hud_dirty || hud_fast_dirty || hud_stale || shot_bmp_hidden))
+                peaking_erase_dirty(bmp_vram());
             hud_step();
+        }
 #if !FOS_LV_ONLY
         else if (plate_overdrawn())
             hud_step();                     /* Canon drew over the plate: at once */

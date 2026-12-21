@@ -1512,3 +1512,15 @@ Rotate the lens barrel to the shooting position
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 سيفتح المنظار تلقائيا
+
+Crisp colour
+لون حاد
+
+Leica B&W
+لايكا أبيض وأسود
+
+Peaking style
+نمط الذروة
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+لون حاد: حواف ملونة دقيقة. لايكا أبيض وأسود: عرض أحادي مع ذروة ملونة.

@@ -1512,3 +1512,15 @@ Obróć tubus obiektywu do pozycji fotografowania
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 WIZJER OTWORZY SIĘ AUTOMATYCZNIE
+
+Crisp colour
+Ostry kolor
+
+Leica B&W
+Leica Cz/B
+
+Peaking style
+Styl peakingu
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+Ostry kolor: precyzyjny kolorowy kontur. Leica Cz/B: czarno-biały LiveView z kolorowym peakingiem.

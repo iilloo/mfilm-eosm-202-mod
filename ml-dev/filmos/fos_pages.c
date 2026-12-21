@@ -376,6 +376,8 @@ static const char *const focusmode_choices[] = { "AF", "MF", "AF+MF" };
 /* i18n: mdb */
 static const char *const peaking_choices[] = { N_("Off"), "MF", N_("Always") };
 /* i18n: mdb */
+static const char *const peak_style_choices[] = { N_("Crisp colour"), N_("Leica B&W") };
+/* i18n: mdb */
 static const char *const peak_color_choices[] = { N_("Red"), N_("Yellow"), N_("Green"), N_("White") };
 /* i18n: mdb */
 static const char *const peak_sens_choices[] = { N_("Low"), N_("Medium"), N_("High") };
@@ -394,6 +396,7 @@ static const struct item settings_items[] =
     { N_("Metering mode"), IT_CHOICE, FS_METERING, metering_choices, 4, N_("How the camera measures light across the frame.") },
     { N_("Focus mode"), IT_CHOICE, FS_FOCUS_MODE, focusmode_choices, 3, N_("AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.") },
     { N_("Focus peaking"), IT_CHOICE, FS_PEAKING, peaking_choices, 3, N_("Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.") },
+    { N_("Peaking style"), IT_CHOICE, FS_PEAK_STYLE, peak_style_choices, 2, N_("Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.") },
     { N_("Peaking colour"), IT_CHOICE, FS_PEAK_COLOR, peak_color_choices, 4, N_("Highlight colour for focus peaking dots in LiveView.") },
     { N_("Peaking sensitivity"), IT_CHOICE, FS_PEAK_SENS, peak_sens_choices, 3, N_("Edge contrast threshold: High catches finer detail, Low shows strongest edges.") },
     { N_("Peaking thickness"), IT_CHOICE, FS_PEAK_WIDTH, peak_width_choices, 3, N_("Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).") },

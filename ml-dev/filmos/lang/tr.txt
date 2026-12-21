@@ -1512,3 +1512,15 @@ Lens gövdesini çekim konumuna çevirin
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 VİZÖR OTOMATİK OLARAK AÇILACAK
+
+Crisp colour
+Net renk
+
+Leica B&W
+Leica S/B
+
+Peaking style
+Peaking stili
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+Net renk: ince renkli kontur. Leica S/B: renkli peaking ile siyah-beyaz LiveView.

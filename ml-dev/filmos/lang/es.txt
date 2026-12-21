@@ -1512,3 +1512,15 @@ Gire el barril del objetivo a la posición de disparo
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 EL VISOR SE ABRIRÁ AUTOMÁTICAMENTE
+
+Crisp colour
+Color nítido
+
+Leica B&W
+Leica B/N
+
+Peaking style
+Estilo peaking
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+Color nítido: contorno fino en color. Leica B/N: LiveView monocromo con peaking en color.

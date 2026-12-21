@@ -1512,3 +1512,15 @@ Otočte tubus objektivu do polohy pro snímání
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 HLEDÁČEK SE OTEVŘE AUTOMATICKY
+
+Crisp colour
+Ostrá barva
+
+Leica B&W
+Leica Č/B
+
+Peaking style
+Styl peakingu
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+Ostrá barva: jemný barevný obrys. Leica Č/B: černobílý LiveView s barevným peakingem.

@@ -1512,3 +1512,15 @@ Drej objektivet til optageposition
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 SØGEREN ÅBNER AUTOMATISK
+
+Crisp colour
+Skarp farve
+
+Leica B&W
+Leica S/H
+
+Peaking style
+Peaking-stil
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+Skarp farve: fin farvekontur. Leica S/H: sort-hvid LiveView med farvepeaking.

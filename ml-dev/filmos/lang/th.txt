@@ -1512,3 +1512,15 @@ Rotate the lens barrel to the shooting position
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 ช่องมองภาพจะเปิดโดยอัตโนมัติ
+
+Crisp colour
+สีคมชัด
+
+Leica B&W
+ขาวดำไลก้า
+
+Peaking style
+รูปแบบพีคกิ้ง
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+สีคมชัด: เส้นขอบสีละเอียด ขาวดำไลก้า: ภาพขาวดำพร้อมพีคกิ้งสี

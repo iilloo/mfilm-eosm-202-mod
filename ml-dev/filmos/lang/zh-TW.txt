@@ -1512,3 +1512,15 @@ Rotate the lens barrel to the shooting position
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 伸出後觀景器將自動開啟
+
+Crisp colour
+銳利彩色
+
+Leica B&W
+徠卡黑白
+
+Peaking style
+峰值風格
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+銳利彩色：精細彩色勾邊。徠卡黑白：黑白取景疊加彩色峰值。

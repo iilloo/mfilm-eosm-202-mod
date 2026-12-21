@@ -1512,3 +1512,15 @@ Rotate the lens barrel to the shooting position
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 ВИДОШУКАЧ ВІДКРИЄТЬСЯ АВТОМАТИЧНО
+
+Crisp colour
+Чіткий колір
+
+Leica B&W
+Leica Ч/Б
+
+Peaking style
+Стиль пікінгу
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+Чіткий колір: тонкий кольоровий контур. Leica Ч/Б: ч/б LiveView з кольоровим пікінгом.

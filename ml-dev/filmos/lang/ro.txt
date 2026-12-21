@@ -1512,3 +1512,15 @@ Rotiți obiectivul în poziția de fotografiere
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 VIZORUL SE VA DESCHIDE AUTOMAT
+
+Crisp colour
+Culoare clară
+
+Leica B&W
+Leica A/N
+
+Peaking style
+Stil peaking
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+Culoare clară: contur fin color. Leica A/N: LiveView monocrom cu peaking color.

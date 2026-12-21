@@ -1512,3 +1512,15 @@ Draai de lenscilinder naar de opnamepositie
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 ZOEKER OPENT AUTOMATISCH
+
+Crisp colour
+Scherpe kleur
+
+Leica B&W
+Leica Z/W
+
+Peaking style
+Peakingstijl
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+Scherpe kleur: fijne kleurcontour. Leica Z/W: zwart-wit LiveView met kleurpeaking.

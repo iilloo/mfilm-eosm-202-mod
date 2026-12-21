@@ -1512,3 +1512,15 @@ Rotate the lens barrel to the shooting position
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 ΤΟ ΣΚΟΠΕΥΤΡΟ ΘΑ ΑΝΟΙΞΕΙ ΑΥΤΟΜΑΤΑ
+
+Crisp colour
+Ευκρινές χρώμα
+
+Leica B&W
+Leica Α/Μ
+
+Peaking style
+Στυλ peaking
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+Ευκρινές χρώμα: λεπτό έγχρωμο περίγραμμα. Leica Α/Μ: ασπρόμαυρο LiveView με έγχρωμο peaking.

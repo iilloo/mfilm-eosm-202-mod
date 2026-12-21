@@ -1512,3 +1512,15 @@ Tournez le fût de l'objectif en position de prise de vue
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 LE VISEUR S'OUVRIRA AUTOMATIQUEMENT
+
+Crisp colour
+Couleur nette
+
+Leica B&W
+Leica N&B
+
+Peaking style
+Style de peaking
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+Couleur nette : contour fin en couleur. Leica N&B : LiveView monochrome avec peaking couleur.

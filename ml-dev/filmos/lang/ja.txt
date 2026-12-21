@@ -1512,3 +1512,15 @@ Rotate the lens barrel to the shooting position
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 繰り出すと自動でファインダーが開きます
+
+Crisp colour
+鮮明カラー
+
+Leica B&W
+ライカ白黒
+
+Peaking style
+ピーキング方式
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+鮮明カラー：細かいカラー輪郭。ライカ白黒：白黒画面＋カラーピーキング。

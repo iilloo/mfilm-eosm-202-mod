@@ -1512,3 +1512,15 @@ Kierrä objektiivi kuvausasentoon
 
 VIEWFINDER WILL OPEN AUTOMATICALLY
 ETSIN AVAUTUU AUTOMAATTISESTI
+
+Crisp colour
+Terävä väri
+
+Leica B&W
+Leica M/V
+
+Peaking style
+Korostustyyli
+
+Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.
+Terävä väri: tarkka väriääriviiva. Leica M/V: mustavalkoinen LiveView värikorostuksella.

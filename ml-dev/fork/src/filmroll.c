@@ -183,6 +183,10 @@ static volatile int mf_ring_until = 0;
 static volatile int qmenu_open = 0;
 static volatile int qmenu_sel = 0;
 static volatile int half_press_ms = 0;
+static volatile int af_half_was_down = 0;
+static volatile int af_saw_focusing = 0;
+static volatile int af_locked_by_status = 0;
+static volatile int pal_fast_guard_until = 0;
 static volatile int wake_from_sleep = 0;
 static volatile int rec54_ignore_until = 0;
 static volatile int icu_unlock_after_ms = 0;
@@ -1317,13 +1321,23 @@ static void film_ui_open(int chained)
         msleep(DISPLAY_IS_ON ? 20 : 0);
     }
     int on = DISPLAY_IS_ON;
+    if (on) palette_black();
     canon_gui_disable_front_buffer();
     CancelDateTimer();
-    /* Fill opaque black (not transparent clrscr!) so fos_ui_run's fade-in starts
-     * cleanly from black with zero flash of LiveView underneath. */
+    /* Lock hardware palette black and fill BOTH buffers opaque black so Canon's
+     * 1-frame overdraw during GUIMODE_ML_MENU entry never flashes on screen. */
     if (on)
     {
-        BMP_LOCK( bmp_fill(COLOR_BLACK, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); )
+        uint8_t *real = bmp_vram_real();
+        uint8_t *idle = bmp_vram_idle();
+        BMP_LOCK(
+            bmp_fill(COLOR_BLACK, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT);
+            if (idle && idle != real)
+            {
+                for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y++)
+                    memset(idle + BMP_W_MINUS + y * BMPPITCH, COLOR_BLACK, BMP_TOTAL_WIDTH);
+            }
+        )
         bmp_on();
     }
     ui_last_mode_poke = get_ms_clock();
@@ -1482,8 +1496,19 @@ static int film_ui_close()
         if (DISPLAY_IS_ON) palette_black();
         msleep(2);
     }
-    for (int i = 0; i < 10; i++)
+    /* Settle window: if an in-flight GUIMODE_ML_MENU (93) poke lands right as
+     * Film OS closes, dismiss it cleanly under hardware black before revealing LV. */
+    for (int i = 0; i < 25; i++)
     {
+        if (CURRENT_GUI_MODE != 0)
+        {
+            SetGUIRequestMode(0);
+            for (int j = 0; j < 25 && CURRENT_GUI_MODE != 0; j++)
+            {
+                if (DISPLAY_IS_ON) palette_black();
+                msleep(2);
+            }
+        }
         if (DISPLAY_IS_ON) palette_black();
         msleep(2);
     }
@@ -1626,6 +1651,7 @@ static void ui_task(int open)
 #if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
     icu_unlock_after_ms = get_ms_clock() + 120;
 #endif
+    pal_fast_guard_until = get_ms_clock() + 650;
     ui_chain_open = -1;
     ui_is_lens_wait = 0;
     ui_running = 0;
@@ -3193,6 +3219,8 @@ static int hud_af_state_now(int now)
             return 3;
         if (FOCUS_CONFIRMATION)
             return 2;
+        if (af_locked_by_status)
+            return 2;
         if (lv_focus_status == 3)
             return 1;
         return 0;
@@ -3719,10 +3747,11 @@ static void hud_step()
     }
 
     static int last_pal_chk = 0;
-    if (!plate && now - last_pal_chk >= 150)
+    int pal_fast = (now - pal_fast_guard_until < 0);
+    if (!plate && now - last_pal_chk >= (pal_fast ? 30 : 150))
     {
         last_pal_chk = now;
-        hud_palette_ensure_opaque(1);
+        hud_palette_ensure_opaque(pal_fast ? 0 : 1);
     }
 
     static int last_af_chk = 0, af_od_logs = 0;
@@ -4474,11 +4503,16 @@ int handle_filmroll_keys(struct event *event)
 #endif
             if (af_adjust_mode) { af_adjust_mode = 0; hud_set_banner(0, 0); }
             if (qmenu_open) qmenu_open = 0;
-            /* Only reset AF result on a fresh rising edge (never wipe a focus lock
-             * from switch bounce or a PROP_LV_AF_RESULT that just arrived). */
-            if ((!half_press_ms || now - half_press_ms > 250) &&
-                (now - filmroll_lv_af_result_ms) > 80)
-                filmroll_lv_af_result = -1;
+            /* Only reset AF result on a true rising edge (unpressed -> pressed),
+             * never wiping an active focus lock if HALFSHUTTER repeats while held. */
+            if (!af_half_was_down)
+            {
+                af_half_was_down = 1;
+                af_saw_focusing = 0;
+                af_locked_by_status = 0;
+                if ((now - filmroll_lv_af_result_ms) > 80)
+                    filmroll_lv_af_result = -1;
+            }
             half_press_ms = now ? now : 1;
             hud_fast_dirty = 1;
         }
@@ -4488,6 +4522,9 @@ int handle_filmroll_keys(struct event *event)
             icu_unlock_after_ms = get_ms_clock() + 500;
 #endif
             half_press_ms = 0;
+            af_half_was_down = 0;
+            af_saw_focusing = 0;
+            af_locked_by_status = 0;
             if (filmroll_lv_af_result == 0)
                 filmroll_lv_af_result = -1;     /* instant green -> white on release */
             hud_fast_dirty = 1;
@@ -4739,7 +4776,7 @@ static void startup_task()
                 palette_black();
                 if (!canon_gui_front_buffer_disabled())
                     canon_gui_disable_front_buffer();
-                if (filmroll_is_lv_err_dialog() || !display_idle())
+                if (filmroll_is_lv_err_dialog() || !display_idle() || lens_retracted_now())
                 {
                     saw_err = 1;
                     break;
@@ -4747,7 +4784,7 @@ static void startup_task()
                 if (gui_state == 6)
                 {
                     if (!gs6_since) gs6_since = now ? now : 1;
-                    else if (now - gs6_since >= 500)
+                    else if (now - gs6_since >= 800)
                     {
                         accepted = 1;
                         break;
@@ -4759,7 +4796,7 @@ static void startup_task()
                     if (now - try_start >= 320)
                         break;
                 }
-                if (now - try_start >= 850)
+                if (now - try_start >= 1250)
                     break;
             }
         }
@@ -4778,7 +4815,7 @@ static void startup_task()
                 hud_dirty = 1;
             return;
         }
-        dbg("startup: boot ICU probe accepted (gs=6 stable 500ms)");
+        dbg("startup: boot ICU probe accepted (gs=6 stable 800ms)");
         if ((boot_anim && startup_picker) || shelf)
         {
             eosm_icu_keys_release(1, get_ms_clock());
@@ -5266,8 +5303,9 @@ static void camera_ctrl_step()
  * Modes: 0 = Off, 1 = MF (pure MF or turning focus ring in AF+MF), 2 = Always.
  * Colours: 0 = Red, 1 = Yellow, 2 = Green, 3 = White. Sens: 0 = Low, 1 = Med, 2 = High.
  * Width:   0 = Thin (1px), 1 = Medium (2x2), 2 = Thick (3x3). */
-static void peaking_clear_rect(uint8_t *bv, int y0, int y1, uint8_t c1, uint8_t c2)
+static void peaking_clear_buf(uint8_t *bv, int y0, int y1, uint8_t c1, uint8_t c2)
 {
+    if (!bv) return;
     for (int y = y0; y < y1; y++)
     {
         uint8_t *row = bv + y * BMPPITCH;
@@ -5276,20 +5314,29 @@ static void peaking_clear_rect(uint8_t *bv, int y0, int y1, uint8_t c1, uint8_t 
     }
 }
 
+static void peaking_clear_rect(uint8_t *bv, int y0, int y1, uint8_t c1, uint8_t c2)
+{
+    peaking_clear_buf(bv, y0, y1, c1, c2);
+    uint8_t *idle = bmp_vram_idle();
+    if (idle && idle != bv)
+        peaking_clear_buf(idle, y0, y1, c1, c2);
+}
+
 static void peaking_step(int now)
 {
     static int last_fdist = -1, last_max_y = 435;
-    static int adapt_thr = 34, last_sens = -1, last_width = -1;
+    static int adapt_thr = 46, last_sens = -1, last_width = -1;
     static uint8_t last_pcol = 0;
     int fdist = lens_info.focus_dist;
     if (last_fdist >= 0 && fdist != last_fdist && lv_focus_status != 3)
         mf_ring_until = now + 2500;
     last_fdist = fdist;
-    if (get_halfshutter_pressed() || lv_focus_status == 3)
-        return;
 
+    /* Include half-shutter & active AF in `active` so peaking immediately wipes
+     * clean when focusing instead of freezing stale ghost dots in VRAM. */
     int active = (!ui_running && !canon_menu_allowed && !ml_shutdown_requested &&
                   !wake_from_sleep && job_state_ready_to_take_pic() &&
+                  !get_halfshutter_pressed() && lv_focus_status != 3 &&
                   DISPLAY_IS_ON && lv && display_idle() && !film_movie_mode());
     int want = 0;
     if (active && peaking_mode == 2)
@@ -5306,14 +5353,13 @@ static void peaking_step(int now)
     if (!bv) return;
     int sens = COERCE(peaking_sens, 0, 2);
     int pw = COERCE(peaking_width, 0, 2) + 1;   /* 1 = 1x1, 2 = 2x2, 3 = 3x3 */
-    /* Magic Lantern-style adaptive percentile threshold with noise floor:
-     * targets ~0.9% / 2.0% / 3.7% sharpest pixels (~28k 3x3 samples) so in-focus edges
-     * stand out clearly while blurry out-of-focus gradients stay clean. */
-    static const int floor_tbl[3] = { 36, 24, 16 };
-    static const int target_hits_tbl[3] = { 260, 560, 1050 };
+    /* Noise-resistant adaptive threshold with higher floor so dark ISO 500+
+     * shadows stay clean while genuinely crisp in-focus edges pop cleanly. */
+    static const int floor_tbl[3] = { 56, 40, 28 };
+    static const int target_hits_tbl[3] = { 220, 420, 720 };
     if (sens != last_sens)
     {
-        adapt_thr = floor_tbl[sens] + 10;
+        adapt_thr = floor_tbl[sens] + 8;
         last_sens = sens;
     }
     int thresh = adapt_thr;
@@ -5336,7 +5382,8 @@ static void peaking_step(int now)
 
     struct vram_info *lv_v = get_yuv422_vram();
     if (!lv_v || !lv_v->vram || lv_v->width < 320 || lv_v->height < 240) return;
-    const uint8_t *yuv = lv_v->vram;
+    /* Read DMA-updated LiveView YUV uncached so ARM D-Cache never serves stale frames. */
+    const uint8_t *yuv = (const uint8_t *) UNCACHEABLE(lv_v->vram);
     int lw = lv_v->width, lh = lv_v->height, lp = lv_v->pitch;
     int max_x = (roll_loaded && hud_style == FOS_HUD_CLASSIC) ? 648 : 711;
     int max_y = qmenu_open ? 348 : (roll_loaded && hud_style == FOS_HUD_CLASSIC ? 429 : 435);
@@ -5359,19 +5406,20 @@ static void peaking_step(int now)
     int af_y0 = afy - af_box_h_px[afsz] / 2 - 14;
     int af_y1 = afy + af_box_h_px[afsz] / 2 + 14;
 
-    /* 3x3 grid + fixed-point stepping: ~2.3x less uncached DMA bus traffic = smooth panning */
+    /* 3x3 grid + 2-pixel span gradient + dark-shadow penalty: suppresses single-pixel
+     * high-ISO grain while tracking real in-focus edges smoothly. */
     int dx_fp = (3 * lw << 10) / 720;
     int x0_fp = (6 * lw << 10) / 720;
-    int lx_max = lw - 2;
+    int lx_max = lw - 3;
     int hits = 0;
     for (int y = 45; y < max_y; y += 3)
     {
         int ly = (y * lh) / 480;
-        if (ly < 1) ly = 1;
-        if (ly > lh - 2) ly = lh - 2;
+        if (ly < 2) ly = 2;
+        if (ly > lh - 3) ly = lh - 3;
         const uint8_t *yr = yuv + ly * lp;
-        const uint8_t *yu = yuv + (ly - 1) * lp;
-        const uint8_t *yd = yuv + (ly + 1) * lp;
+        const uint8_t *yu = yuv + (ly - 2) * lp;
+        const uint8_t *yd = yuv + (ly + 2) * lp;
         uint8_t *br0 = bv + y * BMPPITCH;
         uint8_t *br1 = (pw >= 2) ? (br0 + BMPPITCH) : 0;
         uint8_t *br2 = (pw >= 3) ? (br1 + BMPPITCH) : 0;
@@ -5382,14 +5430,15 @@ static void peaking_step(int now)
             uint8_t cur = br0[x];
             if (cur != 0 && cur != pcol && cur != old_c) continue;  /* preserve HUD/AF/Q.MENU */
             int lx = lx_fp >> 10;
-            if (lx < 1) lx = 1;
+            if (lx < 2) lx = 2;
             else if (lx > lx_max) lx = lx_max;
             int lx2 = lx << 1;
-            int yc2 = ((int) yr[lx2 + 1]) << 1;
-            int lap_x = yc2 - (int) yr[lx2 - 1] - (int) yr[lx2 + 3];
-            int lap_y = yc2 - (int) yu[lx2 + 1] - (int) yd[lx2 + 1];
-            int edge = (lap_x < 0 ? -lap_x : lap_x) + (lap_y < 0 ? -lap_y : lap_y);
-            uint8_t val = (edge >= thresh) ? pcol : 0;
+            int yc = (int) yr[lx2 + 1];
+            int gx = (int) yr[lx2 + 5] - (int) yr[lx2 - 3];
+            int gy = (int) yd[lx2 + 1] - (int) yu[lx2 + 1];
+            int edge = (gx < 0 ? -gx : gx) + (gy < 0 ? -gy : gy);
+            int eff_thr = (yc < 28) ? (thresh + ((28 - yc) << 1)) : thresh;
+            uint8_t val = (edge >= eff_thr) ? pcol : 0;
             if (val) hits++;
             br0[x] = val;
             if (pw >= 2)
@@ -5411,7 +5460,7 @@ static void peaking_step(int now)
     int target = target_hits_tbl[sens];
     if (hits > (target * 5) / 4)
         adapt_thr = MIN(adapt_thr + (hits > target * 2 ? 6 : 2), 220);
-    else if (hits < (target * 3) / 4)
+    else if (hits > 40 && hits < (target * 3) / 4)
         adapt_thr = MAX(adapt_thr - 2, floor_tbl[sens]);
 
     last_pcol = pcol;
@@ -5532,20 +5581,49 @@ static void filmroll_task()
 
         /* Fast-path HUD refresh BEFORE camera_ctrl_step(): repaints Q.MENU Av/M
          * and AF lock in <15 ms BEFORE blocking calls like set_shooting_mode()! */
+        static int last_af_locked = 0, af_diag_logs = 0;
         int cur_af_res = filmroll_lv_af_result;
         int cur_af_seq = filmroll_lv_af_seq;
         int cur_fc = FOCUS_CONFIRMATION;
         int cur_lfs = lv_focus_status;
         int cur_half = get_halfshutter_pressed();
+        if (!cur_half)
+        {
+            af_half_was_down = 0;
+            af_saw_focusing = 0;
+            af_locked_by_status = 0;
+        }
+        else
+        {
+            if (cur_lfs == 3)
+            {
+                af_saw_focusing = 1;
+                af_locked_by_status = 0;
+            }
+            else if (af_saw_focusing && cur_af_res <= 0)
+            {
+                af_locked_by_status = 1;
+            }
+        }
+        int cur_af_locked = af_locked_by_status;
         int af_changed = (cur_af_res != last_af_res) || (cur_af_seq != last_af_seq) ||
-                         (cur_fc != last_fc) || (cur_lfs != last_lfs) || (cur_half != last_half);
+                         (cur_fc != last_fc) || (cur_lfs != last_lfs) ||
+                         (cur_half != last_half) || (cur_af_locked != last_af_locked);
         if (af_changed)
         {
+            if (cur_half && af_diag_logs < 6 && (cur_lfs != last_lfs || cur_af_seq != last_af_seq || cur_af_locked != last_af_locked))
+            {
+                af_diag_logs++;
+                dbg("af: half=%d lfs=%d res=%d(len=%d) fc=%d lock=%d -> st=%d",
+                    cur_half, cur_lfs, cur_af_res, filmroll_lv_af_len, cur_fc,
+                    cur_af_locked, hud_af_state_now(get_ms_clock()));
+            }
             last_af_res = cur_af_res;
             last_af_seq = cur_af_seq;
             last_fc = cur_fc;
             last_lfs = cur_lfs;
             last_half = cur_half;
+            last_af_locked = cur_af_locked;
         }
         int fast_hud_tick = hud_fast_dirty;
         if (hud_dirty || hud_fast_dirty || af_changed)
@@ -5603,6 +5681,7 @@ static void filmroll_task()
                 prev_disp_on = 1;
                 disp_off_since = 0;
                 disp_woke_ms = dnow;
+                pal_fast_guard_until = dnow + 650;
                 if (wake_from_sleep)
                 {
                     pending_rec54_ms = 0;

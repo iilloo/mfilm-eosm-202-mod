@@ -24,10 +24,12 @@
 volatile int filmroll_lv_af_result = -1;
 volatile int filmroll_lv_af_result_ms = 0;
 volatile int filmroll_lv_af_seq = 0;
+volatile int filmroll_lv_af_len = 0;
 
 PROP_HANDLER(PROP_LV_AF_RESULT)
 {
     filmroll_lv_af_result = buf[0];
+    filmroll_lv_af_len = (int) len;
     filmroll_lv_af_result_ms = get_ms_clock();
     filmroll_lv_af_seq++;
 }

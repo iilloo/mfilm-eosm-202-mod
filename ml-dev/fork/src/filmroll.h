@@ -23,6 +23,7 @@ int filmroll_overlays_active();
 extern volatile int filmroll_lv_af_result;
 extern volatile int filmroll_lv_af_result_ms;
 extern volatile int filmroll_lv_af_seq;
+extern volatile int filmroll_lv_af_len;
 
 /* Full raw Canon PROP_LV_AFFRAME payload (EOS M 2.0.2 = 124 bytes / 31 words) */
 extern volatile unsigned int filmroll_afframe[32];

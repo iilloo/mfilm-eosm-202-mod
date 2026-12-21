@@ -806,6 +806,8 @@ static void clear_both_vram_empty(void);
 static void hud_prerender_for_lv(void);
 static int peaking_drawn = 0;
 static int peak_dirty_num = 0;
+static uint8_t peak_dirty_col_hi = 0;
+static uint8_t peak_dirty_col_lo = 0;
 
 static inline uint8_t lens_wait_bg_ix(void)
 {
@@ -1460,10 +1462,11 @@ static void filmroll_shutdown_cleanup(void)
     else if (canon_gui_front_buffer_disabled())
     {
         /* Power-off while we still hold Canon's front buffer (before hud_step left LV):
-         * wipe both VRAM buffers cleanly BEFORE handing the screen back to Canon. */
+         * fill BOTH VRAM buffers with opaque COLOR_BLACK (2) BEFORE handing the screen
+         * back to Canon so Sensor Cleaning sits on solid pure black (never transparent). */
         peaking_drawn = 0;
         peak_dirty_num = 0;
-        clear_both_vram_empty();
+        fill_both_vram_black();
         canon_gui_enable_front_buffer(0);
     }
     else
@@ -3385,15 +3388,16 @@ static void af_sentinel_capture(const uint8_t *vram, int afx, int afy, int afsz)
 {
     if (!vram || !stale) { af_sent_valid = 0; return; }
     int bw = af_box_w_px[afsz], bh = af_box_h_px[afsz];
-    int x0 = COERCE(afx - bw / 2, 0, FOS_W - 1);
-    int y0 = COERCE(afy - bh / 2, 0, FOS_H - 1);
-    int x1 = COERCE(afx - bw / 2 + bw - 1, 0, FOS_W - 1);
-    int y1 = COERCE(afy - bh / 2 + bh - 1, 0, FOS_H - 1);
-    int cx = COERCE(afx, 0, FOS_W - 1);
-    int cy = COERCE(afy, 0, FOS_H - 1);
+    int x0 = COERCE(afx - bw / 2, 1, FOS_W - 2);
+    int y0 = COERCE(afy - bh / 2, 1, FOS_H - 2);
+    int x1 = COERCE(afx - bw / 2 + bw - 1, 1, FOS_W - 2);
+    int y1 = COERCE(afy - bh / 2 + bh - 1, 1, FOS_H - 2);
+    /* 4 coloured bracket corners + 4 outer 1px COLOR_BLACK shadow pixels:
+     * all 8 are non-zero and immune to focus peaking, so Canon overdraw of
+     * the AF box is caught immediately even while focus peaking is active. */
     const int pts[8][2] = {
         { x0, y0 }, { x1, y0 }, { x0, y1 }, { x1, y1 },
-        { cx, cy }, { cx, y0 }, { cx, y1 }, { x0, cy },
+        { x0 - 1, y0 - 1 }, { x1 + 1, y0 - 1 }, { x0 - 1, y1 + 1 }, { x1 + 1, y1 + 1 },
     };
     for (int i = 0; i < 8; i++)
     {
@@ -3409,13 +3413,17 @@ static void af_sentinel_capture(const uint8_t *vram, int afx, int afy, int afsz)
 static int af_sentinel_check_and_mark(void)
 {
     if (!af_sent_valid || !hud_showing || ui_running || canon_menu_allowed ||
-        shot_bmp_hidden || peaking_drawn || !stale)
+        shot_bmp_hidden || !stale)
         return 0;
     uint8_t *vram = bmp_vram();
     if (!vram) return 0;
     for (int i = 0; i < 8; i++)
     {
-        if (vram[af_sent[i].y * BMPPITCH + af_sent[i].x] != af_sent[i].val)
+        uint8_t want = af_sent[i].val;
+        if (!want) continue;
+        if (peaking_drawn && (want == peak_dirty_col_hi || want == peak_dirty_col_lo))
+            continue;
+        if (vram[af_sent[i].y * BMPPITCH + af_sent[i].x] != want)
         {
             for (int y = af_sent_y0; y <= af_sent_y1; y++)
                 stale[y >> 3] |= 1 << (y & 7);
@@ -3629,10 +3637,10 @@ static void hud_step()
         else if (!lv && (now - gone_since >= 150) && !get_halfshutter_pressed() &&
                  job_state_ready_to_take_pic() && (now - last_shot_ms > 2500))
         {
-            /* LiveView genuinely stopped (power-off / sensor-cleaning): wipe our HUD
-             * and focus-peaking pixels from BOTH VRAM buffers BEFORE releasing Canon's
-             * front buffer (0 = no stale LV redraw) so Canon's sensor-cleaning UI starts
-             * on a spotless canvas and is never overwritten later by shutdown cleanup. */
+            /* LiveView genuinely stopped (power-off / sensor-cleaning): fill BOTH VRAM
+             * buffers with opaque COLOR_BLACK (2) BEFORE releasing Canon's front buffer
+             * (0 = no stale LV redraw) so Canon's sensor-cleaning dialog sits on solid
+             * pure black instead of transparent COLOR_EMPTY (0) exposing frozen LiveView. */
             int was_hidden = shot_bmp_hidden;
             shot_bmp_hidden = 0;
             shot_visible_since = 0;
@@ -3640,7 +3648,7 @@ static void hud_step()
             peaking_bw_set(0);
             peaking_drawn = 0;
             peak_dirty_num = 0;
-            clear_both_vram_empty();
+            fill_both_vram_black();
             dbg("hud: Canon's screen given back after %d ms (left LV)", now - gone_since);
             canon_held = 0;
             gone_since = 0;
@@ -4562,7 +4570,7 @@ int handle_filmroll_keys(struct event *event)
             if (qmenu_open) qmenu_open = 0;
             /* Only reset AF result on a true rising edge (unpressed -> pressed),
              * never wiping an active focus lock if HALFSHUTTER repeats while held. */
-            if (!af_half_was_down)
+            if (!af_half_was_down && !(get_halfshutter_pressed() && (filmroll_lv_af_result == 0 || FOCUS_CONFIRMATION || af_locked_by_status)))
             {
                 af_half_was_down = 1;
                 af_saw_focusing = 0;
@@ -5058,11 +5066,37 @@ static void canon_guard_step()
         {
             last_dismiss = now;
             if (dismiss_fails == 0)
+            {
                 dbg("lockdown: dismissing unexpected Canon GUI mode %d", cur_gui);
-            else if (dismiss_fails == 3)
-                dbg("lockdown: Canon GUI mode %d still stuck after 3 tries -> backing off", cur_gui);
+                SetGUIRequestMode(0);
+            }
+            else if (dismiss_fails == 1 && cur_gui == GUIMODE_ML_MENU)
+            {
+                /* Canon's own mode 93 can ignore bare SetGUIRequestMode(0); re-sync
+                 * via GUIMODE_ML_MENU -> 0 under black palette (same sequence that
+                 * film_ui_open/close uses) so the HUD & AF box never freeze. */
+                dbg("lockdown: mode 93 stuck -> pulsing ML_MENU -> 0 recovery");
+                palette_black();
+                canon_gui_disable_front_buffer();
+                SetGUIRequestMode(GUIMODE_ML_MENU);
+                msleep(20);
+                SetGUIRequestMode(0);
+                for (int wi = 0; wi < 40 && CURRENT_GUI_MODE != 0 && !ml_shutdown_requested; wi++)
+                {
+                    palette_black();
+                    msleep(2);
+                }
+                clear_both_vram_empty();
+                palette_canon();
+                hud_palette_ensure_opaque(0);
+            }
+            else
+            {
+                if (dismiss_fails == 3)
+                    dbg("lockdown: Canon GUI mode %d still stuck after 3 tries -> backing off", cur_gui);
+                SetGUIRequestMode(0);
+            }
             dismiss_fails++;
-            SetGUIRequestMode(0);
             hud_all_stale();
             hud_dirty = 1;
         }
@@ -5390,8 +5424,6 @@ static void camera_ctrl_step()
 #define PEAK_OFF_MASK  0x7FFFFFFFu
 static uint32_t *peak_dirty_off = 0;
 static uint32_t *peak_dirty_alt = 0;
-static uint8_t peak_dirty_col_hi = 0;
-static uint8_t peak_dirty_col_lo = 0;
 static int peak_dirty_pw = 1;
 static uint8_t *peak_dirty_bv = 0;
 static uint32_t peak_last_lv_addr = 0;
@@ -5534,7 +5566,7 @@ static void peaking_step(int now)
             if ((ml_shutdown_requested || shutdown_cleaned || filmroll_lv_stop_seen) &&
                 canon_gui_front_buffer_disabled())
             {
-                clear_both_vram_empty();
+                fill_both_vram_black();
                 peak_dirty_num = 0;
                 peaking_drawn = 0;
             }
@@ -5981,9 +6013,13 @@ static void filmroll_task()
         int cur_fc = FOCUS_CONFIRMATION;
         int cur_lfs = lv_focus_status;
         int cur_half = get_halfshutter_pressed();
+        int af_now = get_ms_clock();
         if (!cur_half)
         {
-            af_half_was_down = 0;
+            /* Wait 250 ms after MODULE_KEY_PRESS_HALFSHUTTER before clearing af_half_was_down
+             * so a brief lag in HALFSHUTTER_PRESSED cannot let a key repeat wipe AF lock. */
+            if (!half_press_ms || (af_now - half_press_ms > 250))
+                af_half_was_down = 0;
             af_saw_focusing = 0;
             af_locked_by_status = 0;
         }
@@ -6010,7 +6046,7 @@ static void filmroll_task()
                 af_diag_logs++;
                 dbg("af: half=%d lfs=%d res=%d(len=%d) fc=%d lock=%d -> st=%d",
                     cur_half, cur_lfs, cur_af_res, filmroll_lv_af_len, cur_fc,
-                    cur_af_locked, hud_af_state_now(get_ms_clock()));
+                    cur_af_locked, hud_af_state_now(af_now));
             }
             last_af_res = cur_af_res;
             last_af_seq = cur_af_seq;
@@ -6021,7 +6057,11 @@ static void filmroll_task()
         }
         int fast_hud_tick = hud_fast_dirty;
         if (hud_dirty || hud_fast_dirty || af_changed)
+        {
             hud_step();
+            if (af_changed && lv && DISPLAY_IS_ON && !ui_running)
+                hud_palette_ensure_opaque(0);
+        }
 
         camera_ctrl_step();
 
@@ -6201,7 +6241,7 @@ static void filmroll_task()
         /* Only clean up if we still own the front buffer or have residual peaking dots;
          * never wipe Canon's Sensor Cleaning UI once Canon already owns the screen. */
         if (!ui_running && canon_gui_front_buffer_disabled())
-            clear_both_vram_empty();
+            fill_both_vram_black();
         else if (peak_dirty_num > 0)
             peaking_erase_dirty(bmp_vram());
     }

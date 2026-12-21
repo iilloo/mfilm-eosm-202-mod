@@ -2757,6 +2757,24 @@ PROP_HANDLER(PROP_LANGUAGE)
 {
     canon_lang = buf[0];
 }
+#if defined(CONFIG_EOSM)
+/* Canon EOS M 2.0.2 native Shoot 2 -> Focus mode property (verified via live spy):
+ * 0 = AF (Canon sets PROP_AF_MODE=0), 1 = MF (Canon sets PROP_AF_MODE=3 + STM ring),
+ * 2 = AF+MF (Canon sets PROP_AF_MODE=0 + STM ring while holding half-shutter). */
+#define PROP_EOSM_FOCUS_MODE 0x8004004A
+static volatile int eosm_focus_mode_val = -1;
+static volatile int eosm_focus_mode_len = 0;
+PROP_HANDLER(PROP_EOSM_FOCUS_MODE)
+{
+    uint32_t v = 0;
+    if (buf && len > 0)
+        memcpy(&v, buf, len < 4 ? len : 4);
+    eosm_focus_mode_val = (int) v;
+    eosm_focus_mode_len = (int) len;
+    if (canon_menu_allowed && v <= 2)
+        focus_mode_pref = (int) v;
+}
+#endif
 #else
 #define canon_lang (-1)
 #endif
@@ -5364,18 +5382,34 @@ static void camera_ctrl_step()
     }
 #endif
 
-#ifdef PROP_AF_MODE
-    /* 2c. Focus mode: 0 = AF (One-Shot 0), 1 = MF (3), 2 = AF+MF (One-Shot 0 + ring peaking).
-     * EOS M1 2.0.2 PROP_AF_MODE (0x80000004) is strictly 2 bytes (uint16_t); 4 bytes triggers ASSERT!
-     * Keep C.Fn-5 = 0 on EOS M1: setting C.Fn-5 = 3 disables EF-M focus-by-wire STM ring response! */
+#if defined(CONFIG_EOSM) && defined(FEATURE_FILMOS_CORE)
+    /* 2c. EOS M 2.0.2 native EF-M Focus Mode via PROP_EOSM_FOCUS_MODE (0x8004004A):
+     * 0 = AF, 1 = MF (disables half-shutter AF & enables STM electronic focus ring),
+     * 2 = AF+MF (half-shutter AF + STM focus ring fine-tune while holding half-shutter).
+     * Canon automatically updates PROP_AF_MODE (0x80000004) and lens state (~7 ms later). */
+    static int eosm_focus_synced = 0;
+    if (!eosm_focus_synced && eosm_focus_mode_val >= 0 && eosm_focus_mode_len > 0)
+    {
+        eosm_focus_synced = 1;
+        if (eosm_focus_mode_val != COERCE(focus_mode_pref, 0, 2))
+            focus_mode_due = 1;
+    }
+    if (focus_mode_due)
+    {
+        uint32_t want_fm = (uint32_t) COERCE(focus_mode_pref, 0, 2);
+        int flen = (eosm_focus_mode_len > 0 && eosm_focus_mode_len <= 4) ? eosm_focus_mode_len : 4;
+        focus_mode_due = 0;
+        prop_request_change(PROP_EOSM_FOCUS_MODE, &want_fm, (size_t) flen);
+        dbg("focus: set pref %d -> PROP_EOSM_FOCUS_MODE %d (%dB, prev=%d)",
+            focus_mode_pref, (int) want_fm, flen, eosm_focus_mode_val);
+        hud_fast_dirty = 1;
+    }
+#elif defined(PROP_AF_MODE)
     if (focus_mode_due)
     {
         uint16_t want_af = (uint16_t) ((focus_mode_pref == 1) ? 3 : 0);
         focus_mode_due = 0;
         prop_request_change(PROP_AF_MODE, &want_af, sizeof(want_af));
-#ifdef CONFIG_EOSM
-        SetCFnData(0, 5, 0);
-#endif
         dbg("focus: set pref %d -> PROP_AF_MODE %d (2B)", focus_mode_pref, (int) want_af);
         hud_fast_dirty = 1;
     }
@@ -5559,7 +5593,7 @@ static void peaking_step(int now)
     {
         if (is_manual_focus() || focus_mode_pref == 1)
             want = 1;
-        else if (focus_mode_pref == 2 && !get_halfshutter_pressed() && lv_focus_status != 3 && now - mf_ring_until < 0)
+        else if (focus_mode_pref == 2 && lv_focus_status != 3 && now - mf_ring_until < 0)
             want = 1;
     }
 
@@ -5959,84 +5993,6 @@ static void af_method_log()
     dbg("af: Canon's AF method is %d", now);
 }
 
-#if defined(CONFIG_EOSM) && defined(FEATURE_FILMOS_CORE)
-/* 100% read-only Canon native menu property spy (lazy-registered on first
- * entry to Canon's native menu, zero impact on boot / LV / shutdown).
- * Captures the exact DryOS property ID + payload length + values when the
- * user toggles Shoot 2 -> Focus mode (AF / AF+MF / MF) on EOS M 2.0.2. */
-extern void *_prop_cleanup(void *token, int property);
-#define MENU_SPY_QSIZE 32
-typedef struct {
-    uint32_t id;
-    uint32_t len;
-    uint32_t v0;
-    uint32_t v1;
-} menu_spy_evt_t;
-static menu_spy_evt_t menu_spy_q[MENU_SPY_QSIZE];
-static volatile unsigned menu_spy_head = 0;
-static volatile unsigned menu_spy_tail = 0;
-static void *menu_spy_token = 0;
-static int menu_spy_reg = 0;
-static int menu_spy_ready_ms = 0;
-static unsigned menu_spy_props[230];
-
-static void menu_spy_token_handler(void *tok)
-{
-    menu_spy_token = tok;
-}
-
-static void *menu_spy_handler(unsigned property, void *priv, void *addr, unsigned len)
-{
-    (void)priv;
-    if (canon_menu_allowed && menu_spy_ready_ms && (get_ms_clock() - menu_spy_ready_ms >= 0))
-    {
-        unsigned next = (menu_spy_head + 1) & (MENU_SPY_QSIZE - 1);
-        if (next != menu_spy_tail)
-        {
-            uint32_t v0 = 0, v1 = 0;
-            if (addr && len > 0)
-            {
-                unsigned n0 = len < 4 ? len : 4;
-                memcpy(&v0, addr, n0);
-                if (len > 4)
-                {
-                    unsigned n1 = (len - 4) < 4 ? (len - 4) : 4;
-                    memcpy(&v1, (const uint8_t *)addr + 4, n1);
-                }
-            }
-            menu_spy_q[menu_spy_head].id  = property;
-            menu_spy_q[menu_spy_head].len = len;
-            menu_spy_q[menu_spy_head].v0  = v0;
-            menu_spy_q[menu_spy_head].v1  = v1;
-            menu_spy_head = next;
-        }
-    }
-    return (void *)_prop_cleanup(menu_spy_token, (int)property);
-}
-
-static void menu_prop_spy_step(int now)
-{
-    if (!menu_spy_reg && canon_menu_allowed)
-    {
-        unsigned n = 0;
-        menu_spy_props[n++] = 0x80000004;
-        for (unsigned p = 0x80000020; p <= 0x8000006F; p++) menu_spy_props[n++] = p;
-        for (unsigned p = 0x80040010; p <= 0x8004006F; p++) menu_spy_props[n++] = p;
-        for (unsigned p = 0x80030030; p <= 0x8003005F; p++) menu_spy_props[n++] = p;
-        menu_spy_reg = 1;
-        menu_spy_ready_ms = now + 600;
-        prop_register_slave(menu_spy_props, n, menu_spy_handler, 0, menu_spy_token_handler);
-        dbg("prop_spy: registered %u props", n);
-    }
-    while (menu_spy_tail != menu_spy_head)
-    {
-        menu_spy_evt_t e = menu_spy_q[menu_spy_tail];
-        menu_spy_tail = (menu_spy_tail + 1) & (MENU_SPY_QSIZE - 1);
-        dbg("prop_spy: id=0x%08x len=%u v0=0x%08x v1=0x%08x", e.id, e.len, e.v0, e.v1);
-    }
-}
-#endif
-
 /* Everything runs from one task that waits for ML to finish booting, so
  * nothing touches Canon's GUI state before it exists: start screen first,
  * then frame logging and the HUD. */
@@ -6348,9 +6304,6 @@ static void filmroll_task()
             int now = get_ms_clock();
             low_batt_step(now);
             key_trace_flush(now);
-#if defined(CONFIG_EOSM) && defined(FEATURE_FILMOS_CORE)
-            menu_prop_spy_step(now);
-#endif
             if (now - last_alive > 60000)
             {
                 dbg("main: alive, roll %d loaded %d shot %d/%d file %d",

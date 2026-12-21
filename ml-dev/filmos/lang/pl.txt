@@ -1,6 +1,5 @@
 # M-Film Canon in Polish: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 mniej niż minuta
 
@@ -604,15 +603,6 @@ Realistyczny
 Basic
 Prosty
 
-Dial in Av
-Pokrętło w Av
-
-Up / Down
-Góra / Dół
-
-Menu only
-Tylko menu
-
 When no film
 Gdy brak filmu
 
@@ -669,9 +659,6 @@ Prosty: skończona rolka trafia od razu do ciemni. Realistyczny: najpierw ją zw
 
 Film ISO
 ISO filmu
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Zablokowane: ISO zostaje takie jak filmu, póki jest rolka. Dowolne: zmieniaj jak chcesz.
 
 Flash
 Lampa błyskowa
@@ -732,12 +719,6 @@ Największy otwór
 
 Your manual lens' widest f-stop: the ring stops there.
 Najmniejsza wartość f twojego obiektywu: pierścień tam się kończy.
-
-Aperture control
-Sterowanie przysłoną
-
-How to turn the aperture ring in LiveView.
-Jak obracać pierścień przysłony w LiveView.
 
 LEDs on half-press
 Diody przy półwciśnięciu
@@ -964,14 +945,8 @@ DOWOLNE
 A film has one speed: turn
 Film ma jedną czułość: obróć
 
-Loading a roll sets the film's ISO;
-Załadowanie ustawia ISO filmu;
-
 the dial and it comes back.
 pokrętło, a ona wróci.
-
-the dial changes it after that.
-potem zmienia je pokrętło.
 
 FILM ISO
 ISO FILMU
@@ -1356,3 +1331,184 @@ Kinowy film nocny, żarowy błękit
 
 Kodak's new cine daylight stock
 Nowy kinowy film dzienny Kodaka
+
+# Custom EOS M features
+Evaluative
+Wielosegm.
+
+Partial
+Skupiony
+
+Spot
+Punktowy
+
+Center-wtd
+Centralny
+
+Red
+Czerwony
+
+Yellow
+Żółty
+
+Green
+Zielony
+
+White
+Biały
+
+Low
+Niska
+
+High
+Wysoka
+
+Thin
+Cienki
+
+Thick
+Gruby
+
+Shooting mode
+Tryb fotografowania
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: preselekcja przysłony. M: manualny. Inne tryby nie są obsługiwane.
+
+Metering mode
+Tryb pomiaru
+
+How the camera measures light across the frame.
+Sposób pomiaru światła w kadrze.
+
+Focus mode
+Tryb ostrości
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: autofokus. MF: ręczny. AF+MF: AF z doostrzaniem pierścieniem.
+
+Focus peaking
+Focus peaking
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Podświetla ostre krawędzie. MF: aktywny w MF i przy pierścieniu w AF+MF.
+
+Peaking colour
+Kolor peakingu
+
+Highlight colour for focus peaking dots in LiveView.
+Kolor punktów focus peakingu w LiveView.
+
+Peaking sensitivity
+Czułość peakingu
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Próg kontrastu: Wysoka łapie drobne detale, Niska tylko silne krawędzie.
+
+Peaking thickness
+Grubość peakingu
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Rozmiar punktów ostrości: Cienki (1px), Średni (2x2), Gruby (3x3).
+
+Release w/o lens
+Migawka bez ob.
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: zezwól na wyzwolenie migawki z obiektywem manualnym.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Dowolne: Lewo/Prawo zmienia ISO. Blokada: filmu. Auto: Auto ISO.
+
+Battery percent in viewfinder
+Poziom baterii w wizjerze
+
+Show approximate battery level (100/30/5) beside the icon.
+Pokaż przybliżony poziom baterii (100/30/5) obok ikony.
+
+AUTO ISO
+AUTO ISO
+
+Camera selects ISO automatically
+Aparat dobiera ISO automatycznie
+
+Adjust ISO freely with Left / Right
+Zmieniaj ISO klawiszami Lewo / Prawo
+
+for the current scene brightness.
+do jasności bieżącej sceny.
+
+and view it live in the finder.
+i obserwuj na żywo w wizjerze.
+
+MANUAL EXPOSURE
+EKSPOZYCJA MANUALNA
+
+APERTURE PRIORITY
+PRESELEKCJA PRZYSŁONY
+
+Wheel: Aperture
+Pokrętło: Przysłona
+
+Up / Down: Shutter speed
+Góra / Dół: Czas migawki
+
+Up / Down: Exposure comp
+Góra / Dół: Korekta ekspozycji
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: SZYBKIE MENU  ·  TRYB FOTO
+
+SHOOTING MODE
+TRYB FOTOGRAFOWANIA
+
+EVALUATIVE
+WIELOSEGMENTOWY
+
+PARTIAL
+SKUPIONY
+
+SPOT
+PUNKTOWY
+
+CENTER-WEIGHTED
+CENTRALNIE WAŻONY
+
+Measures the whole frame
+Mierzy światło w całym kadrze
+
+Measures the center area
+Mierzy obszar centralny
+
+Measures a tiny center spot
+Mierzy mały punkt w środku
+
+Averages whole frame with
+Uśrednia cały kadr z
+
+with focus-point weighting.
+z ważeniem punktu ostrości.
+
+for backlit subjects.
+dla obiektów pod światło.
+
+for high-contrast scenes.
+dla scen o wysokim kontraście.
+
+priority on the center.
+priorytetem na środek.
+
+METERING MODE
+TRYB POMIARU
+
+LENS
+OBIEKTYW
+
+EXTEND LENS
+WYSUŃ OBIEKTYW
+
+Rotate the lens barrel to the shooting position
+Obróć tubus obiektywu do pozycji fotografowania
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+WIZJER OTWORZY SIĘ AUTOMATYCZNIE

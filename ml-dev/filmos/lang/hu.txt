@@ -1,6 +1,5 @@
 # M-Film Canon in Hungarian: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 egy percen belül
 
@@ -604,15 +603,6 @@ Valószerű
 Basic
 Alap
 
-Dial in Av
-Tárcsa Av-ben
-
-Up / Down
-Fel / Le
-
-Menu only
-Csak menü
-
 When no film
 Ha nincs film
 
@@ -669,9 +659,6 @@ Alap: a kész tekercs egyből a sötétkamrába megy. Valószerű: előbb vissza
 
 Film ISO
 Film ISO
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Zárolt: az ISO a filmé marad, amíg tekercs van bent. Szabad: tetszés szerint.
 
 Flash
 Vaku
@@ -732,12 +719,6 @@ Legnagyobb rekesz
 
 Your manual lens' widest f-stop: the ring stops there.
 A kézi objektíved legnagyobb rekesze: a gyűrű ott megáll.
-
-Aperture control
-Rekeszvezérlés
-
-How to turn the aperture ring in LiveView.
-Hogyan forgasd a rekeszgyűrűt élőképben.
 
 LEDs on half-press
 LED-ek félig lenyomva
@@ -964,14 +945,8 @@ SZABAD
 A film has one speed: turn
 A filmnek egy érzékenysége van:
 
-Loading a roll sets the film's ISO;
-A befűzés a film ISO-jára állít;
-
 the dial and it comes back.
 forgasd a tárcsát, és visszatér.
-
-the dial changes it after that.
-utána a tárcsa módosítja.
 
 FILM ISO
 FILM ISO
@@ -1356,3 +1331,184 @@ Mozis éjszakai film, műfényes kék
 
 Kodak's new cine daylight stock
 A Kodak új nappali mozifilmje
+
+# Custom EOS M features
+Evaluative
+Kiértékelő
+
+Partial
+Részleges
+
+Spot
+Szpot
+
+Center-wtd
+Középpont.
+
+Red
+Piros
+
+Yellow
+Sárga
+
+Green
+Zöld
+
+White
+Fehér
+
+Low
+Alacsony
+
+High
+Magas
+
+Thin
+Vékony
+
+Thick
+Vastag
+
+Shooting mode
+Felvételi mód
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: rekesz-előválasztás. M: kézi. Más módok nem támogatottak.
+
+Metering mode
+Fénymérési mód
+
+How the camera measures light across the frame.
+Hogyan méri a gép a fényt a képmezőben.
+
+Focus mode
+Fókuszmód
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: autofókusz. MF: kézi. AF+MF: AF majd finomhangolás a gyűrűvel.
+
+Focus peaking
+Fókusz-peaking
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Éles élek kiemelése. MF: aktív MF-ben és gyűrűforgatáskor AF+MF-ben.
+
+Peaking colour
+Peaking színe
+
+Highlight colour for focus peaking dots in LiveView.
+Az élességkiemelő pontok színe Élőkép módban.
+
+Peaking sensitivity
+Peaking érzékenység
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Kontrasztküszöb: Magas finom részletekhez, Alacsony erős élekhez.
+
+Peaking thickness
+Peaking vastagság
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Kiemelő pont mérete: Vékony (1px), Közepes (2x2), Vastag (3x3).
+
+Release w/o lens
+Kioldás ob. nélkül
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: exponálás engedélyezése adapteres kézi objektívekkel.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Szabad: Bal/Jobb állítja az ISO-t. Zárolt: filmé. Auto: Auto ISO.
+
+Battery percent in viewfinder
+Akku szint a keresőben
+
+Show approximate battery level (100/30/5) beside the icon.
+Közelítő akkuszint (100/30/5) megjelenítése az ikon mellett.
+
+AUTO ISO
+AUTO ISO
+
+Camera selects ISO automatically
+A gép automatikusan választ ISO-t
+
+Adjust ISO freely with Left / Right
+Állítsa az ISO-t Bal / Jobb gombbal
+
+for the current scene brightness.
+a jelenet fényereje alapján.
+
+and view it live in the finder.
+és kövesse élőben a keresőben.
+
+MANUAL EXPOSURE
+KÉZI EXPOZÍCIÓ
+
+APERTURE PRIORITY
+REKESZ-ELŐVÁLASZTÁS
+
+Wheel: Aperture
+Tárcsa: Rekesz
+
+Up / Down: Shutter speed
+Fel / Le: Záridő
+
+Up / Down: Exposure comp
+Fel / Le: Expozíció-komp.
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: GYORSMENÜ  ·  FOTÓ MÓD
+
+SHOOTING MODE
+FELVÉTELI MÓD
+
+EVALUATIVE
+KIÉRTÉKELŐ
+
+PARTIAL
+RÉSZLEGES
+
+SPOT
+SZPOT
+
+CENTER-WEIGHTED
+KÖZÉPPONTON SÚLYOZOTT
+
+Measures the whole frame
+A teljes képmezőt méri
+
+Measures the center area
+A középső területet méri
+
+Measures a tiny center spot
+Egy apró középső pontot mér
+
+Averages whole frame with
+Átlagolja a teljes képet
+
+with focus-point weighting.
+fókuszpont-súlyozással.
+
+for backlit subjects.
+ellenfényes témákhoz.
+
+for high-contrast scenes.
+nagy kontrasztú jelenetekhez.
+
+priority on the center.
+középponti hangsúllyal.
+
+METERING MODE
+FÉNYMÉRÉSI MÓD
+
+LENS
+OBJEKTÍV
+
+EXTEND LENS
+NYISSA KI AZ OBJEKTÍVET
+
+Rotate the lens barrel to the shooting position
+Forgassa az objektívet felvételi állásba
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+A KERESŐ AUTOMATIKUSAN MEGNYÍLIK

@@ -1,6 +1,5 @@
 # M-Film Canon in Italian: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 meno di un minuto
 
@@ -604,15 +603,6 @@ Realistico
 Basic
 Semplice
 
-Dial in Av
-Ghiera in Av
-
-Up / Down
-Su / Giù
-
-Menu only
-Solo menu
-
 When no film
 Senza pellicola
 
@@ -669,9 +659,6 @@ Semplice: il rullino finito va dritto in camera oscura. Realistico: prima riavvo
 
 Film ISO
 ISO pellicola
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Bloccato: l'ISO resta quello della pellicola caricata. Libero: cambialo come vuoi.
 
 Flash
 Flash
@@ -732,12 +719,6 @@ Diaframma massimo
 
 Your manual lens' widest f-stop: the ring stops there.
 La massima apertura del tuo obiettivo manuale: la ghiera si ferma lì.
-
-Aperture control
-Controllo diaframma
-
-How to turn the aperture ring in LiveView.
-Come ruotare la ghiera dei diaframmi in LiveView.
 
 LEDs on half-press
 LED a metà corsa
@@ -964,14 +945,8 @@ LIBERO
 A film has one speed: turn
 Una pellicola ha un solo ISO:
 
-Loading a roll sets the film's ISO;
-Caricando si imposta l'ISO;
-
 the dial and it comes back.
 gira la ghiera e ritorna.
-
-the dial changes it after that.
-poi la ghiera lo cambia.
 
 FILM ISO
 ISO PELLICOLA
@@ -1356,3 +1331,184 @@ Pellicola cinema da notte, blu tungsteno
 
 Kodak's new cine daylight stock
 La nuova pellicola cinema daylight di Kodak
+
+# Custom EOS M features
+Evaluative
+Valutativa
+
+Partial
+Parziale
+
+Spot
+Spot
+
+Center-wtd
+Media pond.
+
+Red
+Rosso
+
+Yellow
+Giallo
+
+Green
+Verde
+
+White
+Bianco
+
+Low
+Bassa
+
+High
+Alta
+
+Thin
+Sottile
+
+Thick
+Spesso
+
+Shooting mode
+Modo di scatto
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: priorità diaframmi. M: manuale. Altre modalità non supportate.
+
+Metering mode
+Modo misurazione
+
+How the camera measures light across the frame.
+Come la fotocamera misura la luce nell'inquadratura.
+
+Focus mode
+Modo messa a fuoco
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: autofocus. MF: manuale. AF+MF: AF e rifinitura con la ghiera.
+
+Focus peaking
+Focus peaking
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Evidenzia i bordi nitidi. MF: attivo in MF e ruotando la ghiera in AF+MF.
+
+Peaking colour
+Colore peaking
+
+Highlight colour for focus peaking dots in LiveView.
+Colore dei punti di focus peaking in LiveView.
+
+Peaking sensitivity
+Sensibilità peaking
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Soglia contrasto: Alta coglie dettagli fini, Bassa solo bordi forti.
+
+Peaking thickness
+Spessore peaking
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Dimensione punti a fuoco: Sottile (1px), Medio (2x2), Spesso (3x3).
+
+Release w/o lens
+Scatto senza obiet.
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: consente lo scatto con obiettivi manuali adattati.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Libero: Sin./Des. regola ISO. Bloccato: pellicola. Auto: ISO auto.
+
+Battery percent in viewfinder
+Livello batteria mirino
+
+Show approximate battery level (100/30/5) beside the icon.
+Mostra il livello approssimativo (100/30/5) accanto all'icona.
+
+AUTO ISO
+ISO AUTO
+
+Camera selects ISO automatically
+La fotocamera sceglie gli ISO
+
+Adjust ISO freely with Left / Right
+Regola gli ISO con Sinistra / Destra
+
+for the current scene brightness.
+in base alla luce della scena.
+
+and view it live in the finder.
+e vedili dal vivo nel mirino.
+
+MANUAL EXPOSURE
+ESPOSIZIONE MANUALE
+
+APERTURE PRIORITY
+PRIORITÀ DIAFRAMMI
+
+Wheel: Aperture
+Ghiera: Diaframma
+
+Up / Down: Shutter speed
+Su / Giù: Tempo di scatto
+
+Up / Down: Exposure comp
+Su / Giù: Comp. esposizione
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: MENU RAPIDO  ·  MODO FOTO
+
+SHOOTING MODE
+MODO DI SCATTO
+
+EVALUATIVE
+VALUTATIVA
+
+PARTIAL
+PARZIALE
+
+SPOT
+SPOT
+
+CENTER-WEIGHTED
+MEDIA PONDERATA
+
+Measures the whole frame
+Misura l'intera inquadratura
+
+Measures the center area
+Misura l'area centrale
+
+Measures a tiny center spot
+Misura un piccolo punto centrale
+
+Averages whole frame with
+Media dell'intero fotogramma
+
+with focus-point weighting.
+con peso sul punto AF.
+
+for backlit subjects.
+per soggetti in controluce.
+
+for high-contrast scenes.
+per scene ad alto contrasto.
+
+priority on the center.
+con priorità al centro.
+
+METERING MODE
+MODO MISURAZIONE
+
+LENS
+OBIETTIVO
+
+EXTEND LENS
+ESTENDERE OBIETTIVO
+
+Rotate the lens barrel to the shooting position
+Ruota il barilotto in posizione di scatto
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+IL MIRINO SI APRIRÀ AUTOMATICAMENTE

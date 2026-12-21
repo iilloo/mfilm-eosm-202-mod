@@ -1,6 +1,5 @@
 # M-Film Canon in Dutch: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 minder dan een minuut
 
@@ -604,15 +603,6 @@ Realistisch
 Basic
 Eenvoudig
 
-Dial in Av
-Wiel in Av
-
-Up / Down
-Omhoog / Omlaag
-
-Menu only
-Alleen menu
-
 When no film
 Zonder film
 
@@ -669,9 +659,6 @@ Eenvoudig: vol rolletje gaat direct naar de donkere kamer. Realistisch: eerst te
 
 Film ISO
 Film-ISO
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Vast: de ISO blijft die van de film zolang er een rolletje in zit. Vrij: draai zoals je wilt.
 
 Flash
 Flits
@@ -732,12 +719,6 @@ Grootste diafragma
 
 Your manual lens' widest f-stop: the ring stops there.
 Het grootste diafragma van je handmatige objectief: de ring stopt daar.
-
-Aperture control
-Diafragmabediening
-
-How to turn the aperture ring in LiveView.
-Hoe je in LiveView aan de diafragmaring draait.
 
 LEDs on half-press
 LEDs bij half indrukken
@@ -964,14 +945,8 @@ VRIJ
 A film has one speed: turn
 Film heeft één gevoeligheid:
 
-Loading a roll sets the film's ISO;
-Laden zet de ISO van de film;
-
 the dial and it comes back.
 draai het wiel, hij komt terug.
-
-the dial changes it after that.
-daarna verandert het wiel die.
 
 FILM ISO
 FILM-ISO
@@ -1356,3 +1331,184 @@ Cine-nachtfilm, kunstlichtblauw
 
 Kodak's new cine daylight stock
 Kodaks nieuwe cine-daglichtfilm
+
+# Custom EOS M features
+Evaluative
+Meervlaks
+
+Partial
+Deelmeting
+
+Spot
+Spot
+
+Center-wtd
+Centrum
+
+Red
+Rood
+
+Yellow
+Geel
+
+Green
+Groen
+
+White
+Wit
+
+Low
+Laag
+
+High
+Hoog
+
+Thin
+Dun
+
+Thick
+Dik
+
+Shooting mode
+Opnamemodus
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: diafragmavoorkeuze. M: handmatig. Andere standen niet ondersteund.
+
+Metering mode
+Lichtmeetmethode
+
+How the camera measures light across the frame.
+Hoe de camera het licht in het beeld meet.
+
+Focus mode
+Focusmodus
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: autofocus. MF: handmatig. AF+MF: AF en bijstellen met de ring.
+
+Focus peaking
+Focus peaking
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Markeer scherpe randen. MF: actief in MF en bij draaien in AF+MF.
+
+Peaking colour
+Peaking-kleur
+
+Highlight colour for focus peaking dots in LiveView.
+Markeerkleur voor focus peaking-punten in LiveView.
+
+Peaking sensitivity
+Peaking-gevoeligheid
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Contrastdrempel: Hoog vangt fijne details, Laag toont sterke randen.
+
+Peaking thickness
+Peaking-dikte
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Puntgrootte op scherpe randen: Dun (1px), Normaal (2x2), Dik (3x3).
+
+Release w/o lens
+Sluiter zonder lens
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: afdrukken toestaan met handmatige lenzen via adapter.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Vrij: Links/Rechts voor ISO. Vast: film-ISO. Auto: camera Auto-ISO.
+
+Battery percent in viewfinder
+Accuniveau in zoeker
+
+Show approximate battery level (100/30/5) beside the icon.
+Toon geschat accuniveau (100/30/5) naast het pictogram.
+
+AUTO ISO
+AUTO ISO
+
+Camera selects ISO automatically
+Camera kiest ISO automatisch
+
+Adjust ISO freely with Left / Right
+Stel ISO vrij in met Links / Rechts
+
+for the current scene brightness.
+voor de huidige lichtsterkte.
+
+and view it live in the finder.
+en bekijk het live in de zoeker.
+
+MANUAL EXPOSURE
+HANDMATIGE BELICHTING
+
+APERTURE PRIORITY
+DIAFRAGMAVOORKEUZE
+
+Wheel: Aperture
+Wiel: Diafragma
+
+Up / Down: Shutter speed
+Omhoog / Omlaag: Sluitertijd
+
+Up / Down: Exposure comp
+Omhoog / Omlaag: Belichtingscomp.
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: SNELMENU  ·  FOTOMODUS
+
+SHOOTING MODE
+OPNAMEMODUS
+
+EVALUATIVE
+MEERVLAKS
+
+PARTIAL
+DEELMETING
+
+SPOT
+SPOTMETING
+
+CENTER-WEIGHTED
+CENTRUMGERICHT
+
+Measures the whole frame
+Meet het gehele beeldveld
+
+Measures the center area
+Meet het centrale gebied
+
+Measures a tiny center spot
+Meet een klein punt in het midden
+
+Averages whole frame with
+Gemiddelde van het beeld met
+
+with focus-point weighting.
+met weging op het scherpstelpunt.
+
+for backlit subjects.
+voor onderwerpen met tegenlicht.
+
+for high-contrast scenes.
+voor contrastrijke scènes.
+
+priority on the center.
+nadruk op het midden.
+
+METERING MODE
+LICHTMEETMETHODE
+
+LENS
+LENS
+
+EXTEND LENS
+LENS UITSCHUIVEN
+
+Rotate the lens barrel to the shooting position
+Draai de lenscilinder naar de opnamepositie
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+ZOEKER OPENT AUTOMATISCH

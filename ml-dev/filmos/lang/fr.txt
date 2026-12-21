@@ -1,6 +1,5 @@
 # M-Film Canon in French: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 moins d'une minute
 
@@ -604,15 +603,6 @@ Réaliste
 Basic
 Simple
 
-Dial in Av
-Molette en Av
-
-Up / Down
-Haut / Bas
-
-Menu only
-Menu seulement
-
 When no film
 Sans film
 
@@ -669,9 +659,6 @@ Simple : pellicule finie, direction la chambre noire. Réaliste : rembobinez d'a
 
 Film ISO
 ISO du film
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Verrouillé : l'ISO reste celui du film chargé. Libre : réglez-le à votre guise.
 
 Flash
 Flash
@@ -732,12 +719,6 @@ Ouverture maximale
 
 Your manual lens' widest f-stop: the ring stops there.
 La plus grande ouverture de votre objectif : la bague s'y arrête.
-
-Aperture control
-Réglage de l'ouverture
-
-How to turn the aperture ring in LiveView.
-Comment tourner la bague d'ouverture en LiveView.
 
 LEDs on half-press
 LED à mi-course
@@ -964,14 +945,8 @@ LIBRE
 A film has one speed: turn
 Un film n'a qu'une sensibilité :
 
-Loading a roll sets the film's ISO;
-Charger un film règle son ISO ;
-
 the dial and it comes back.
 tournez la molette, elle revient.
-
-the dial changes it after that.
-la molette le change ensuite.
 
 FILM ISO
 ISO DU FILM
@@ -1356,3 +1331,184 @@ Film ciné de nuit, bleu tungstène
 
 Kodak's new cine daylight stock
 Le nouveau film ciné lumière du jour de Kodak
+
+# Custom EOS M features
+Evaluative
+Évaluative
+
+Partial
+Sélective
+
+Spot
+Spot
+
+Center-wtd
+Pondérée
+
+Red
+Rouge
+
+Yellow
+Jaune
+
+Green
+Vert
+
+White
+Blanc
+
+Low
+Bas
+
+High
+Élevé
+
+Thin
+Fin
+
+Thick
+Épais
+
+Shooting mode
+Mode de prise
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av : priorité ouverture. M : manuel. Autres modes non pris en charge.
+
+Metering mode
+Mode de mesure
+
+How the camera measures light across the frame.
+Comment l'appareil mesure la lumière dans le cadre.
+
+Focus mode
+Mode de mise au point
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF : autofocus. MF : manuel. AF+MF : AF puis retouche à la bague.
+
+Focus peaking
+Focus peaking
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Surligne les contours nets. MF : actif en MF et à la bague en AF+MF.
+
+Peaking colour
+Couleur peaking
+
+Highlight colour for focus peaking dots in LiveView.
+Couleur des points de focus peaking en Visée par l'écran.
+
+Peaking sensitivity
+Sensibilité peaking
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Seuil de contraste : Élevé capte les détails fins, Bas les contours forts.
+
+Peaking thickness
+Épaisseur peaking
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Taille des points nets : Fin (1px), Moyen (2x2), Épais (3x3).
+
+Release w/o lens
+Décl. sans objectif
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7 : autoriser le déclenchement avec objectifs manuels adaptés.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Libre : Gauche/Droite règle ISO. Verrouillé : film. Auto : ISO auto.
+
+Battery percent in viewfinder
+Niveau batterie viseur
+
+Show approximate battery level (100/30/5) beside the icon.
+Affiche le niveau approximatif (100/30/5) à côté de l'icône.
+
+AUTO ISO
+ISO AUTO
+
+Camera selects ISO automatically
+L'appareil choisit l'ISO automatiquement
+
+Adjust ISO freely with Left / Right
+Réglez l'ISO avec Gauche / Droite
+
+for the current scene brightness.
+selon la luminosité de la scène.
+
+and view it live in the finder.
+et voyez-le en direct dans le viseur.
+
+MANUAL EXPOSURE
+EXPOSITION MANUELLE
+
+APERTURE PRIORITY
+PRIORITÉ OUVERTURE
+
+Wheel: Aperture
+Molette : Ouverture
+
+Up / Down: Shutter speed
+Haut / Bas : Vitesse
+
+Up / Down: Exposure comp
+Haut / Bas : Correction d'expo
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET : MENU RAPIDE  ·  MODE PHOTO
+
+SHOOTING MODE
+MODE DE PRISE
+
+EVALUATIVE
+ÉVALUATIVE
+
+PARTIAL
+SÉLECTIVE
+
+SPOT
+SPOT
+
+CENTER-WEIGHTED
+PONDÉRÉE CENTRALE
+
+Measures the whole frame
+Mesure l'ensemble du cadre
+
+Measures the center area
+Mesure la zone centrale
+
+Measures a tiny center spot
+Mesure un petit point central
+
+Averages whole frame with
+Fait la moyenne du cadre avec
+
+with focus-point weighting.
+pondération sur le collimateur AF.
+
+for backlit subjects.
+pour les sujets à contre-jour.
+
+for high-contrast scenes.
+pour les scènes très contrastées.
+
+priority on the center.
+priorité sur le centre.
+
+METERING MODE
+MODE DE MESURE
+
+LENS
+OBJECTIF
+
+EXTEND LENS
+DÉPLOYER L'OBJECTIF
+
+Rotate the lens barrel to the shooting position
+Tournez le fût de l'objectif en position de prise de vue
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+LE VISEUR S'OUVRIRA AUTOMATIQUEMENT

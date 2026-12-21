@@ -1,6 +1,5 @@
 # M-Film Canon in Turkish: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 bir dakikadan az
 
@@ -604,15 +603,6 @@ Gerçekçi
 Basic
 Basit
 
-Dial in Av
-Av'de kadran
-
-Up / Down
-Yukarı / Aşağı
-
-Menu only
-Yalnızca menü
-
 When no film
 Film yokken
 
@@ -669,9 +659,6 @@ Basit: biten rulo doğrudan karanlık odaya gider. Gerçekçi: önce geri sarın
 
 Film ISO
 Film ISO
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Kilitli: rulo takılıyken ISO filminkinde kalır. Serbest: dilediğiniz gibi çevirin.
 
 Flash
 Flaş
@@ -732,12 +719,6 @@ En açık diyafram
 
 Your manual lens' widest f-stop: the ring stops there.
 Manuel objektifinizin en açık f değeri: bilezik orada durur.
-
-Aperture control
-Diyafram kontrolü
-
-How to turn the aperture ring in LiveView.
-LiveView'da diyafram bileziğinin nasıl çevrileceği.
 
 LEDs on half-press
 Yarım basışta LED'ler
@@ -964,14 +945,8 @@ SERBEST
 A film has one speed: turn
 Filmin tek hızı vardır: kadranı
 
-Loading a roll sets the film's ISO;
-Rulo takmak film ISO'sunu kurar;
-
 the dial and it comes back.
 çevirin, geri gelir.
-
-the dial changes it after that.
-sonra kadran onu değiştirir.
 
 FILM ISO
 FİLM ISO
@@ -1356,3 +1331,184 @@ Sine gece filmi, tungsten mavisi
 
 Kodak's new cine daylight stock
 Kodak'ın yeni sine gün ışığı filmi
+
+# Custom EOS M features
+Evaluative
+Değerlendirmeli
+
+Partial
+Kısmi
+
+Spot
+Nokta
+
+Center-wtd
+Merkez ağ.
+
+Red
+Kırmızı
+
+Yellow
+Sarı
+
+Green
+Yeşil
+
+White
+Beyaz
+
+Low
+Düşük
+
+High
+Yüksek
+
+Thin
+İnce
+
+Thick
+Kalın
+
+Shooting mode
+Çekim modu
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: diyafram önceliği. M: tam manuel. Diğer modlar desteklenmez.
+
+Metering mode
+Ölçüm modu
+
+How the camera measures light across the frame.
+Kameranın kadrajdaki ışığı nasıl ölçtüğü.
+
+Focus mode
+Odak modu
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: otomatik odak. MF: manuel. AF+MF: AF sonrası halka ile ince ayar.
+
+Focus peaking
+Odak zirvesi
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Keskin kenarları vurgular. MF: MF'de ve AF+MF'de halkayı çevirirken etkin.
+
+Peaking colour
+Zirve rengi
+
+Highlight colour for focus peaking dots in LiveView.
+LiveView odak zirvesi noktalarının vurgu rengi.
+
+Peaking sensitivity
+Zirve hassasiyeti
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Kenar kontrast eşiği: Yüksek ince detayları, Düşük güçlü kenarları gösterir.
+
+Peaking thickness
+Zirve kalınlığı
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Odaktaki kenar nokta boyutu: İnce (1px), Orta (2x2), Kalın (3x3).
+
+Release w/o lens
+Lenssiz çekim
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: adaptörlü manuel lenslerle deklanşöre izin ver.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Serbest: Sol/Sağ ISO ayarlar. Kilitli: film ISO. Oto: kamera Oto ISO.
+
+Battery percent in viewfinder
+Vizörde pil düzeyi
+
+Show approximate battery level (100/30/5) beside the icon.
+Simge yanında yaklaşık pil düzeyini (100/30/5) gösterir.
+
+AUTO ISO
+OTO ISO
+
+Camera selects ISO automatically
+Kamera ISO'yu otomatik seçer
+
+Adjust ISO freely with Left / Right
+Sol / Sağ ile ISO'yu serbestçe ayarlayın
+
+for the current scene brightness.
+mevcut sahne parlaklığına göre.
+
+and view it live in the finder.
+ve vizörde canlı olarak görün.
+
+MANUAL EXPOSURE
+MANUEL POZLAMA
+
+APERTURE PRIORITY
+DİYAFRAM ÖNCELİĞİ
+
+Wheel: Aperture
+Kadran: Diyafram
+
+Up / Down: Shutter speed
+Yukarı / Aşağı: Enstantane
+
+Up / Down: Exposure comp
+Yukarı / Aşağı: Pozlama telafisi
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: HIZLI MENÜ  ·  FOTO MODU
+
+SHOOTING MODE
+ÇEKİM MODU
+
+EVALUATIVE
+DEĞERLENDİRMELİ
+
+PARTIAL
+KISMİ
+
+SPOT
+NOKTA
+
+CENTER-WEIGHTED
+MERKEZ AĞIRLIKLI
+
+Measures the whole frame
+Tüm kadrajı ölçer
+
+Measures the center area
+Merkez alanı ölçer
+
+Measures a tiny center spot
+Merkezde küçük bir noktayı ölçer
+
+Averages whole frame with
+Tüm kadrajın ortalamasını
+
+with focus-point weighting.
+odak noktası ağırlığıyla.
+
+for backlit subjects.
+ters ışıklı konular için.
+
+for high-contrast scenes.
+yüksek kontrastlı sahneler için.
+
+priority on the center.
+merkeze öncelik vererek alır.
+
+METERING MODE
+ÖLÇÜM MODU
+
+LENS
+LENS
+
+EXTEND LENS
+LENSİ UZATIN
+
+Rotate the lens barrel to the shooting position
+Lens gövdesini çekim konumuna çevirin
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+VİZÖR OTOMATİK OLARAK AÇILACAK

@@ -1,6 +1,5 @@
 # M-Film Canon in Portuguese: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 menos de um minuto
 
@@ -604,15 +603,6 @@ Realista
 Basic
 Básico
 
-Dial in Av
-Dial em Av
-
-Up / Down
-Cima / Baixo
-
-Menu only
-Só menu
-
 When no film
 Sem filme
 
@@ -669,9 +659,6 @@ Básico: rolo terminado vai direto para a câmara escura. Realista: rebobine ant
 
 Film ISO
 ISO do filme
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Travado: o ISO fica o do filme carregado. Livre: mude como quiser.
 
 Flash
 Flash
@@ -732,12 +719,6 @@ Abertura máxima
 
 Your manual lens' widest f-stop: the ring stops there.
 A maior abertura da sua lente manual: o anel para aí.
-
-Aperture control
-Controle da abertura
-
-How to turn the aperture ring in LiveView.
-Como girar o anel de abertura no LiveView.
 
 LEDs on half-press
 LEDs a meio curso
@@ -964,14 +945,8 @@ LIVRE
 A film has one speed: turn
 Um filme tem um ISO só:
 
-Loading a roll sets the film's ISO;
-Carregar um rolo ajusta o ISO;
-
 the dial and it comes back.
 gire o dial e ele volta.
-
-the dial changes it after that.
-depois o dial muda.
 
 FILM ISO
 ISO DO FILME
@@ -1356,3 +1331,184 @@ Filme de cinema noturno, azul tungstênio
 
 Kodak's new cine daylight stock
 O novo filme de cinema luz do dia da Kodak
+
+# Custom EOS M features
+Evaluative
+Matricial
+
+Partial
+Parcial
+
+Spot
+Pontual
+
+Center-wtd
+Ponderada
+
+Red
+Vermelho
+
+Yellow
+Amarelo
+
+Green
+Verde
+
+White
+Branco
+
+Low
+Baixa
+
+High
+Alta
+
+Thin
+Fina
+
+Thick
+Grossa
+
+Shooting mode
+Modo de disparo
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: prioridade de abertura. M: manual. Outros modos não suportados.
+
+Metering mode
+Modo de medição
+
+How the camera measures light across the frame.
+Como a câmera mede a luz em todo o quadro.
+
+Focus mode
+Modo de foco
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: autofoco. MF: foco manual. AF+MF: AF e ajuste fino no anel.
+
+Focus peaking
+Focus peaking
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Destaca bordas nítidas. MF: ativo em MF e ao girar o anel em AF+MF.
+
+Peaking colour
+Cor do peaking
+
+Highlight colour for focus peaking dots in LiveView.
+Cor de destaque para os pontos de focus peaking no LiveView.
+
+Peaking sensitivity
+Sensib. do peaking
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Limiar de contraste: Alta capta detalhes finos, Baixa só bordas fortes.
+
+Peaking thickness
+Espessura peaking
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Tamanho dos pontos nítidos: Fina (1px), Média (2x2), Grossa (3x3).
+
+Release w/o lens
+Disparo sem lente
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: permitir disparo com lentes manuais adaptadas.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Livre: Esq./Dir. ajusta ISO. Travado: do filme. Auto: ISO automático.
+
+Battery percent in viewfinder
+Nível de bateria no visor
+
+Show approximate battery level (100/30/5) beside the icon.
+Exibe o nível aproximado (100/30/5) ao lado do ícone.
+
+AUTO ISO
+ISO AUTO
+
+Camera selects ISO automatically
+A câmera escolhe o ISO automaticamente
+
+Adjust ISO freely with Left / Right
+Ajuste o ISO com Esquerda / Direita
+
+for the current scene brightness.
+para o brilho atual da cena.
+
+and view it live in the finder.
+e veja ao vivo no visor.
+
+MANUAL EXPOSURE
+EXPOSIÇÃO MANUAL
+
+APERTURE PRIORITY
+PRIORIDADE DE ABERTURA
+
+Wheel: Aperture
+Disco: Abertura
+
+Up / Down: Shutter speed
+Cima / Baixo: Velocidade
+
+Up / Down: Exposure comp
+Cima / Baixo: Comp. exposição
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: MENU RÁPIDO  ·  MODO FOTO
+
+SHOOTING MODE
+MODO DE DISPARO
+
+EVALUATIVE
+MATRICIAL
+
+PARTIAL
+PARCIAL
+
+SPOT
+PONTUAL
+
+CENTER-WEIGHTED
+PONDERADA AO CENTRO
+
+Measures the whole frame
+Mede o quadro inteiro
+
+Measures the center area
+Mede a área central
+
+Measures a tiny center spot
+Mede um pequeno ponto central
+
+Averages whole frame with
+Calcula a média do quadro com
+
+with focus-point weighting.
+ponderação no ponto de foco.
+
+for backlit subjects.
+para assuntos em contraluz.
+
+for high-contrast scenes.
+para cenas de alto contraste.
+
+priority on the center.
+prioridade no centro.
+
+METERING MODE
+MODO DE MEDIÇÃO
+
+LENS
+LENTE
+
+EXTEND LENS
+ESTENDA A LENTE
+
+Rotate the lens barrel to the shooting position
+Gire o corpo da lente para a posição de disparo
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+O VISOR ABRIRÁ AUTOMATICAMENTE

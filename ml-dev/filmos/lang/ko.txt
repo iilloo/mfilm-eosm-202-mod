@@ -1,6 +1,5 @@
 # M-Film Canon in Korean: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 1분 미만
 
@@ -604,15 +603,6 @@ Realistic
 Basic
 기본
 
-Dial in Av
-Av에서 다이얼
-
-Up / Down
-위 / 아래
-
-Menu only
-메뉴에서만
-
 When no film
 필름 없을 때
 
@@ -669,9 +659,6 @@ Basic: a finished roll goes straight to the darkroom. Realistic: rewind it first
 
 Film ISO
 필름 ISO
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-고정: 롤이 있는 동안 ISO는 필름 그대로. 자유: 마음대로.
 
 Flash
 플래시
@@ -732,12 +719,6 @@ Widest aperture
 
 Your manual lens' widest f-stop: the ring stops there.
 수동 렌즈의 최대 개방 값: 링이 거기서 멈춥니다.
-
-Aperture control
-조리개 조작
-
-How to turn the aperture ring in LiveView.
-라이브뷰에서 조리개 링을 돌리는 방법.
 
 LEDs on half-press
 반셔터에 LED
@@ -964,14 +945,8 @@ FREE
 A film has one speed: turn
 필름 감도는 하나: 다이얼을
 
-Loading a roll sets the film's ISO;
-장전하면 필름 ISO로 설정;
-
 the dial and it comes back.
 돌려도 다시 돌아옵니다.
-
-the dial changes it after that.
-그 뒤 다이얼로 바뀝니다.
 
 FILM ISO
 필름 ISO
@@ -1356,3 +1331,184 @@ Cine night film, tungsten blue
 
 Kodak's new cine daylight stock
 Kodak의 새 시네 데이라이트 필름
+
+# Custom EOS M features
+Evaluative
+평가 측광
+
+Partial
+부분 측광
+
+Spot
+스팟 측광
+
+Center-wtd
+중앙 중점
+
+Red
+빨강
+
+Yellow
+노랑
+
+Green
+초록
+
+White
+흰색
+
+Low
+낮음
+
+High
+높음
+
+Thin
+얇게
+
+Thick
+두껍게
+
+Shooting mode
+촬영 모드
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: 조리개 우선. M: 수동 노출. 다른 모드는 지원되지 않습니다.
+
+Metering mode
+측광 모드
+
+How the camera measures light across the frame.
+카메라가 프레임의 빛을 측정하는 방식입니다.
+
+Focus mode
+초점 모드
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: 자동 초점. MF: 수동 초점. AF+MF: AF 후 링으로 미세 조정.
+
+Focus peaking
+포커스 피킹
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+초점이 맞은 윤곽을 강조합니다. MF: MF 및 AF+MF 링 조작 시 활성.
+
+Peaking colour
+피킹 색상
+
+Highlight colour for focus peaking dots in LiveView.
+라이브뷰에서 포커스 피킹 강조 색상입니다.
+
+Peaking sensitivity
+피킹 감도
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+윤곽 대비 임계값: 높음은 미세 디테일, 낮음은 강한 윤곽만 표시.
+
+Peaking thickness
+피킹 두께
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+초점 윤곽 점 크기: 얇게 (1px), 중간 (2x2), 두껍게 (3x3).
+
+Release w/o lens
+렌즈 없이 릴리즈
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: 어댑터 수동 렌즈로 셔터 릴리즈를 허용합니다.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+자유: 좌/우로 ISO 조절. 잠금: 필름 ISO. 자동: 카메라 자동 ISO.
+
+Battery percent in viewfinder
+뷰파인더 배터리 수치
+
+Show approximate battery level (100/30/5) beside the icon.
+아이콘 옆에 대략적인 배터리 잔량(100/30/5)을 표시합니다.
+
+AUTO ISO
+자동 ISO
+
+Camera selects ISO automatically
+카메라가 장면 밝기에 맞게
+
+Adjust ISO freely with Left / Right
+좌 / 우 버튼으로 ISO를 자유롭게 조절하고
+
+for the current scene brightness.
+ISO를 자동으로 선택합니다.
+
+and view it live in the finder.
+뷰파인더에서 실시간으로 확인합니다.
+
+MANUAL EXPOSURE
+수동 노출
+
+APERTURE PRIORITY
+조리개 우선
+
+Wheel: Aperture
+다이얼: 조리개
+
+Up / Down: Shutter speed
+상 / 하: 셔터 속도
+
+Up / Down: Exposure comp
+상 / 하: 노출 보정
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: 퀵 메뉴  ·  사진 모드
+
+SHOOTING MODE
+촬영 모드
+
+EVALUATIVE
+평가 측광
+
+PARTIAL
+부분 측광
+
+SPOT
+스팟 측광
+
+CENTER-WEIGHTED
+중앙 중점 평균
+
+Measures the whole frame
+프레임 전체를 측정하며
+
+Measures the center area
+중앙 영역을 중점 측정하여
+
+Measures a tiny center spot
+중앙의 아주 작은 지점을 측정하여
+
+Averages whole frame with
+프레임 전체를 평균 측광하며
+
+with focus-point weighting.
+초점 포인트에 가중치를 둡니다.
+
+for backlit subjects.
+역광 피사체에 적합합니다.
+
+for high-contrast scenes.
+고대비 장면에 적합합니다.
+
+priority on the center.
+중앙 영역에 비중을 둡니다.
+
+METERING MODE
+측광 모드
+
+LENS
+렌즈
+
+EXTEND LENS
+렌즈를 빼내세요
+
+Rotate the lens barrel to the shooting position
+렌즈 경통을 촬영 위치로 돌려주세요
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+뷰파인더가 자동으로 열립니다

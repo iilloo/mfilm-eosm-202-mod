@@ -1,6 +1,5 @@
 # M-Film Canon in German: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 unter einer Minute
 
@@ -604,15 +603,6 @@ Realistisch
 Basic
 Einfach
 
-Dial in Av
-Wahlrad in Av
-
-Up / Down
-Auf / Ab
-
-Menu only
-Nur Menü
-
 When no film
 Ohne Film
 
@@ -669,9 +659,6 @@ Einfach: volle Rolle geht direkt in die Dunkelkammer. Realistisch: erst zurücks
 
 Film ISO
 Film-ISO
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Gesperrt: ISO bleibt beim Film, solange eine Rolle drin ist. Frei: beliebig drehen.
 
 Flash
 Blitz
@@ -732,12 +719,6 @@ Offenblende
 
 Your manual lens' widest f-stop: the ring stops there.
 Die Offenblende deines manuellen Objektivs: dort endet der Ring.
-
-Aperture control
-Blendensteuerung
-
-How to turn the aperture ring in LiveView.
-Wie der Blendenring im LiveView gedreht wird.
 
 LEDs on half-press
 LEDs bei halbem Druck
@@ -964,14 +945,8 @@ FREI
 A film has one speed: turn
 Ein Film hat eine Empfindlichkeit:
 
-Loading a roll sets the film's ISO;
-Einlegen setzt die ISO des Films;
-
 the dial and it comes back.
 am Rad drehen, sie kehrt zurück.
-
-the dial changes it after that.
-danach ändert sie das Rad.
 
 FILM ISO
 FILM-ISO
@@ -1356,3 +1331,184 @@ Kino-Nachtfilm, Kunstlichtblau
 
 Kodak's new cine daylight stock
 Kodaks neuer Kino-Tageslichtfilm
+
+# Custom EOS M features
+Evaluative
+Mehrfeld
+
+Partial
+Selektiv
+
+Spot
+Spot
+
+Center-wtd
+Mittenbet.
+
+Red
+Rot
+
+Yellow
+Gelb
+
+Green
+Grün
+
+White
+Weiß
+
+Low
+Niedrig
+
+High
+Hoch
+
+Thin
+Dünn
+
+Thick
+Dick
+
+Shooting mode
+Aufnahmemodus
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: Zeitautomatik. M: Manuell. Andere Modi werden nicht unterstützt.
+
+Metering mode
+Messmethode
+
+How the camera measures light across the frame.
+Wie die Kamera das Licht im Bildfeld misst.
+
+Focus mode
+Fokusmodus
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: Autofokus. MF: Manuell. AF+MF: AF und Nachjustierung am Ring.
+
+Focus peaking
+Fokus-Peaking
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Scharfe Kanten hervorheben. MF: aktiv in MF und beim Drehen in AF+MF.
+
+Peaking colour
+Peaking-Farbe
+
+Highlight colour for focus peaking dots in LiveView.
+Markierungsfarbe für Fokus-Peaking-Punkte im LiveView.
+
+Peaking sensitivity
+Peaking-Empfindlichkeit
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Kantenkontrast: Hoch erfasst feine Details, Niedrig nur starke Kanten.
+
+Peaking thickness
+Peaking-Stärke
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Punktgröße an scharfen Kanten: Dünn (1px), Mittel (2x2), Dick (3x3).
+
+Release w/o lens
+Auslösen ohne Obj.
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: Auslösen mit adaptierten manuellen Objektiven erlauben.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Frei: Links/Rechts für ISO. Gesperrt: Film-ISO. Auto: Kamera-Auto-ISO.
+
+Battery percent in viewfinder
+Akkuwert im Sucher
+
+Show approximate battery level (100/30/5) beside the icon.
+Ungefähren Akkustand (100/30/5) neben dem Symbol anzeigen.
+
+AUTO ISO
+AUTO-ISO
+
+Camera selects ISO automatically
+Kamera wählt ISO automatisch
+
+Adjust ISO freely with Left / Right
+ISO frei mit Links / Rechts wählen
+
+for the current scene brightness.
+für die aktuelle Helligkeit.
+
+and view it live in the finder.
+und direkt im Sucher ablesen.
+
+MANUAL EXPOSURE
+MANUELLE BELICHTUNG
+
+APERTURE PRIORITY
+ZEITAUTOMATIK (Av)
+
+Wheel: Aperture
+Rad: Blende
+
+Up / Down: Shutter speed
+Hoch / Runter: Belichtungszeit
+
+Up / Down: Exposure comp
+Hoch / Runter: Belichtungskorr.
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: SCHNELLMENÜ  ·  FOTOMODUS
+
+SHOOTING MODE
+AUFNAHMEMODUS
+
+EVALUATIVE
+MEHRFELDMESSUNG
+
+PARTIAL
+SELEKTIVMESSUNG
+
+SPOT
+SPOTMESSUNG
+
+CENTER-WEIGHTED
+MITTENBETONT
+
+Measures the whole frame
+Misst das gesamte Bildfeld
+
+Measures the center area
+Misst den mittleren Bereich
+
+Measures a tiny center spot
+Misst einen kleinen Punkt in der Mitte
+
+Averages whole frame with
+Mittelt das gesamte Bildfeld mit
+
+with focus-point weighting.
+mit Gewichtung auf dem AF-Feld.
+
+for backlit subjects.
+für Gegenlichtmotive.
+
+for high-contrast scenes.
+für kontrastreiche Szenen.
+
+priority on the center.
+Schwerpunkt auf der Bildmitte.
+
+METERING MODE
+MESSMETHODE
+
+LENS
+OBJEKTIV
+
+EXTEND LENS
+OBJEKTIV AUSFAHREN
+
+Rotate the lens barrel to the shooting position
+Drehen Sie den Objektivtubus in die Aufnahmeposition
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+SUCHER ÖFFNET SICH AUTOMATISCH

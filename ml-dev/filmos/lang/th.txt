@@ -1,6 +1,5 @@
 # M-Film Canon in Thai: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 ไม่ถึงนาที
 
@@ -604,15 +603,6 @@ Realistic
 Basic
 พื้นฐาน
 
-Dial in Av
-วงล้อในโหมด Av
-
-Up / Down
-ขึ้น / ลง
-
-Menu only
-เมนูเท่านั้น
-
 When no film
 เมื่อไม่มีฟิล์ม
 
@@ -669,9 +659,6 @@ Basic: a finished roll goes straight to the darkroom. Realistic: rewind it first
 
 Film ISO
 ISO ฟิล์ม
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-ล็อก: ISO คงตามฟิล์มตลอดที่มีม้วนอยู่ อิสระ: ปรับได้ตามใจ
 
 Flash
 แฟลช
@@ -732,12 +719,6 @@ Widest aperture
 
 Your manual lens' widest f-stop: the ring stops there.
 ค่า f กว้างสุดของเลนส์แมนนวล: วงแหวนหมุนได้ถึงค่านี้
-
-Aperture control
-การปรับรูรับแสง
-
-How to turn the aperture ring in LiveView.
-วิธีปรับค่ารูรับแสงใน LiveView
 
 LEDs on half-press
 LED เมื่อกดชัตเตอร์ครึ่งหนึ่ง
@@ -964,14 +945,8 @@ FREE
 A film has one speed: turn
 ฟิล์มมีความไวแสงเดียว:
 
-Loading a roll sets the film's ISO;
-ใส่ฟิล์มแล้ว ISO ตั้งตามฟิล์ม
-
 the dial and it comes back.
 หมุนวงล้อแล้วค่าจะกลับมาเอง
-
-the dial changes it after that.
-หลังจากนั้นหมุนวงล้อเปลี่ยนได้
 
 FILM ISO
 ISO ฟิล์ม
@@ -1356,3 +1331,184 @@ Cine night film, tungsten blue
 
 Kodak's new cine daylight stock
 ฟิล์มหนังเดย์ไลต์ตัวใหม่ของ Kodak
+
+# Custom EOS M features
+Evaluative
+เฉลี่ยทั้งภาพ
+
+Partial
+บางส่วน
+
+Spot
+เฉพาะจุด
+
+Center-wtd
+หนักกลาง
+
+Red
+แดง
+
+Yellow
+เหลือง
+
+Green
+เขียว
+
+White
+ขาว
+
+Low
+ต่ำ
+
+High
+สูง
+
+Thin
+บาง
+
+Thick
+หนา
+
+Shooting mode
+โหมดถ่ายภาพ
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: เน้นรูรับแสง M: แมนนวลทั้งหมด ไม่รองรับโหมดอื่น
+
+Metering mode
+โหมดวัดแสง
+
+How the camera measures light across the frame.
+วิธีที่กล้องวัดแสงทั่วทั้งเฟรม
+
+Focus mode
+โหมดโฟกัส
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: ออโต้โฟกัส MF: แมนนวล AF+MF: ออโต้แล้วหมุนปรับด้วยวงแหวน
+
+Focus peaking
+โฟกัสพีคกิ้ง
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+เน้นขอบที่คมชัด MF: ทำงานใน MF และขณะหมุนวงแหวนใน AF+MF
+
+Peaking colour
+สีพีคกิ้ง
+
+Highlight colour for focus peaking dots in LiveView.
+สีเน้นจุดโฟกัสพีคกิ้งใน LiveView
+
+Peaking sensitivity
+ความไวพีคกิ้ง
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+เกณฑ์คอนทราสต์ขอบ: สูงจับรายละเอียดละเอียด ต่ำแสดงเฉพาะขอบชัด
+
+Peaking thickness
+ความหนาพีคกิ้ง
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+ขนาดจุดเน้นขอบที่ชัด: บาง (1px), กลาง (2x2), หนา (3x3)
+
+Release w/o lens
+กดชัตเตอร์ไร้เลนส์
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: อนุญาตให้กดชัตเตอร์กับเลนส์มือหมุนผ่านอะแดปเตอร์
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+อิสระ: ซ้าย/ขวาปรับ ISO ล็อก: ตามฟิล์ม อัตโนมัติ: Auto ISO ของกล้อง
+
+Battery percent in viewfinder
+ระดับแบตในช่องมองภาพ
+
+Show approximate battery level (100/30/5) beside the icon.
+แสดงระดับแบตโดยประมาณ (100/30/5) ข้างไอคอน
+
+AUTO ISO
+AUTO ISO
+
+Camera selects ISO automatically
+กล้องเลือก ISO โดยอัตโนมัติ
+
+Adjust ISO freely with Left / Right
+ปรับ ISO อิสระด้วย ซ้าย / ขวา
+
+for the current scene brightness.
+ตามความสว่างของฉากปัจจุบัน
+
+and view it live in the finder.
+และดูแบบสดในช่องมองภาพ
+
+MANUAL EXPOSURE
+แมนนวลทั้งหมด
+
+APERTURE PRIORITY
+เน้นรูรับแสง
+
+Wheel: Aperture
+แป้นหมุน: รูรับแสง
+
+Up / Down: Shutter speed
+ขึ้น / ลง: ความเร็วชัตเตอร์
+
+Up / Down: Exposure comp
+ขึ้น / ลง: ชดเชยแสง
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: เมนูด่วน  ·  โหมดภาพนิ่ง
+
+SHOOTING MODE
+โหมดถ่ายภาพ
+
+EVALUATIVE
+เฉลี่ยทั้งภาพ
+
+PARTIAL
+วัดแสงบางส่วน
+
+SPOT
+วัดแสงเฉพาะจุด
+
+CENTER-WEIGHTED
+เฉลี่ยหนักกลาง
+
+Measures the whole frame
+วัดแสงทั่วทั้งเฟรม
+
+Measures the center area
+วัดแสงบริเวณกลางภาพ
+
+Measures a tiny center spot
+วัดแสงจุดเล็กตรงกลาง
+
+Averages whole frame with
+เฉลี่ยแสงทั้งภาพโดย
+
+with focus-point weighting.
+ให้น้ำหนักที่จุดโฟกัส
+
+for backlit subjects.
+เหมาะกับวัตถุย้อนแสง
+
+for high-contrast scenes.
+เหมาะกับฉากคอนทราสต์สูง
+
+priority on the center.
+เน้นน้ำหนักตรงกลางภาพ
+
+METERING MODE
+โหมดวัดแสง
+
+LENS
+เลนส์
+
+EXTEND LENS
+กางเลนส์ออก
+
+Rotate the lens barrel to the shooting position
+หมุนกระบอกเลนส์ไปยังตำแหน่งถ่ายภาพ
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+ช่องมองภาพจะเปิดโดยอัตโนมัติ

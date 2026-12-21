@@ -1,6 +1,5 @@
 # M-Film Canon in Romanian: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 sub un minut
 
@@ -604,15 +603,6 @@ Realist
 Basic
 Simplu
 
-Dial in Av
-Rotiță în Av
-
-Up / Down
-Sus / Jos
-
-Menu only
-Doar meniu
-
 When no film
 Când nu e film
 
@@ -669,9 +659,6 @@ Simplu: o rolă terminată merge direct la camera obscură. Realist: întâi der
 
 Film ISO
 ISO film
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Blocat: ISO rămâne al filmului cât timp e o rolă. Liber: rotiți cum vreți.
 
 Flash
 Bliț
@@ -732,12 +719,6 @@ Diafragma maximă
 
 Your manual lens' widest f-stop: the ring stops there.
 Diafragma maximă a obiectivului manual: inelul se oprește acolo.
-
-Aperture control
-Controlul diafragmei
-
-How to turn the aperture ring in LiveView.
-Cum se rotește inelul diafragmei în LiveView.
 
 LEDs on half-press
 LED-uri la apăsare pe jumătate
@@ -964,14 +945,8 @@ LIBER
 A film has one speed: turn
 Un film are o sensibilitate:
 
-Loading a roll sets the film's ISO;
-Încărcarea setează ISO-ul lui;
-
 the dial and it comes back.
 rotiți rotița și revine.
-
-the dial changes it after that.
-apoi rotița îl schimbă.
 
 FILM ISO
 ISO FILM
@@ -1356,3 +1331,184 @@ Film de cinema de noapte, albastru tungsten
 
 Kodak's new cine daylight stock
 Noul film de cinema de zi al Kodak
+
+# Custom EOS M features
+Evaluative
+Evaluativă
+
+Partial
+Parțială
+
+Spot
+Spot
+
+Center-wtd
+Medie cent.
+
+Red
+Roșu
+
+Yellow
+Galben
+
+Green
+Verde
+
+White
+Alb
+
+Low
+Mică
+
+High
+Mare
+
+Thin
+Subțire
+
+Thick
+Gros
+
+Shooting mode
+Mod fotografiere
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: prioritate diafragmă. M: manual. Alte moduri nu sunt acceptate.
+
+Metering mode
+Mod măsurare
+
+How the camera measures light across the frame.
+Cum măsoară camera lumina în cadru.
+
+Focus mode
+Mod focalizare
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: autofocus. MF: manual. AF+MF: AF apoi reglaj fin cu inelul.
+
+Focus peaking
+Focus peaking
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Evidențiază marginile clare. MF: activ în MF și la rotirea inelului în AF+MF.
+
+Peaking colour
+Culoare peaking
+
+Highlight colour for focus peaking dots in LiveView.
+Culoarea punctelor de focus peaking în LiveView.
+
+Peaking sensitivity
+Sensibilitate peaking
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Prag de contrast: Mare prinde detalii fine, Mică doar margini clare.
+
+Peaking thickness
+Grosime peaking
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Dimensiune puncte clare: Subțire (1px), Mediu (2x2), Gros (3x3).
+
+Release w/o lens
+Declanș. fără ob.
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: permite declanșarea cu obiective manuale adaptate.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Liber: Stânga/Dreapta reglează ISO. Blocat: film. Auto: Auto ISO.
+
+Battery percent in viewfinder
+Nivel baterie în vizor
+
+Show approximate battery level (100/30/5) beside the icon.
+Afișează nivelul aproximativ (100/30/5) lângă pictogramă.
+
+AUTO ISO
+ISO AUTO
+
+Camera selects ISO automatically
+Camera alege ISO automat
+
+Adjust ISO freely with Left / Right
+Reglați ISO cu Stânga / Dreapta
+
+for the current scene brightness.
+pentru lumina scenei curente.
+
+and view it live in the finder.
+și vedeți-l live în vizor.
+
+MANUAL EXPOSURE
+EXPUNERE MANUALĂ
+
+APERTURE PRIORITY
+PRIORITATE DIAFRAGMĂ
+
+Wheel: Aperture
+Rotiță: Diafragmă
+
+Up / Down: Shutter speed
+Sus / Jos: Timp de expunere
+
+Up / Down: Exposure comp
+Sus / Jos: Comp. expunere
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: MENIU RAPID  ·  MOD FOTO
+
+SHOOTING MODE
+MOD FOTOGRAFIERE
+
+EVALUATIVE
+EVALUATIVĂ
+
+PARTIAL
+PARȚIALĂ
+
+SPOT
+SPOT
+
+CENTER-WEIGHTED
+MEDIE PONDERATĂ CENTRAL
+
+Measures the whole frame
+Măsoară întregul cadru
+
+Measures the center area
+Măsoară zona centrală
+
+Measures a tiny center spot
+Măsoară un punct mic central
+
+Averages whole frame with
+Mediază întregul cadru cu
+
+with focus-point weighting.
+ponderare pe punctul AF.
+
+for backlit subjects.
+pentru subiecte în contralumină.
+
+for high-contrast scenes.
+pentru scene cu contrast ridicat.
+
+priority on the center.
+prioritate pe centru.
+
+METERING MODE
+MOD MĂSURARE
+
+LENS
+OBIECTIV
+
+EXTEND LENS
+EXTINDEȚI OBIECTIVUL
+
+Rotate the lens barrel to the shooting position
+Rotiți obiectivul în poziția de fotografiere
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+VIZORUL SE VA DESCHIDE AUTOMAT

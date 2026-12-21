@@ -1,6 +1,5 @@
 # M-Film Canon in Russian: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 меньше минуты
 
@@ -604,15 +603,6 @@ Realistic
 Basic
 Простой
 
-Dial in Av
-Диск в Av
-
-Up / Down
-Вверх / Вниз
-
-Menu only
-Только меню
-
 When no film
 Когда нет плёнки
 
@@ -669,9 +659,6 @@ Basic: a finished roll goes straight to the darkroom. Realistic: rewind it first
 
 Film ISO
 ISO плёнки
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Закреплено: ISO равно ISO плёнки, пока она заряжена. Свободно: меняйте как угодно.
 
 Flash
 Вспышка
@@ -732,12 +719,6 @@ Widest aperture
 
 Your manual lens' widest f-stop: the ring stops there.
 Самое открытое f вашего объектива: кольцо останавливается на нём.
-
-Aperture control
-Управление диафрагмой
-
-How to turn the aperture ring in LiveView.
-Как менять значение диафрагмы в LiveView.
 
 LEDs on half-press
 Светодиоды при полунажатии
@@ -964,14 +945,8 @@ FREE
 A film has one speed: turn
 У плёнки одно ISO: поверните
 
-Loading a roll sets the film's ISO;
-Зарядка плёнки задаёт её ISO;
-
 the dial and it comes back.
 диск, и оно вернётся.
-
-the dial changes it after that.
-потом его меняет диск.
 
 FILM ISO
 ISO ПЛЁНКИ
@@ -1356,3 +1331,184 @@ Cine night film, tungsten blue
 
 Kodak's new cine daylight stock
 Новая дневная киноплёнка Kodak
+
+# Custom EOS M features
+Evaluative
+Оценочный
+
+Partial
+Частичный
+
+Spot
+Точечный
+
+Center-wtd
+Центр.-взв.
+
+Red
+Красный
+
+Yellow
+Жёлтый
+
+Green
+Зелёный
+
+White
+Белый
+
+Low
+Низкая
+
+High
+Высокая
+
+Thin
+Тонкий
+
+Thick
+Толстый
+
+Shooting mode
+Режим съёмки
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: приоритет диафрагмы. M: ручной. Другие режимы не поддерживаются.
+
+Metering mode
+Режим замера
+
+How the camera measures light across the frame.
+Как камера измеряет освещённость в кадре.
+
+Focus mode
+Режим фокуса
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: автофокус. MF: ручной. AF+MF: АФ с доводкой кольцом.
+
+Focus peaking
+Фокус-пикинг
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Подсветка резких краёв. MF: в MF и при вращении кольца в AF+MF.
+
+Peaking colour
+Цвет пикинга
+
+Highlight colour for focus peaking dots in LiveView.
+Цвет точек подсветки резкости в LiveView.
+
+Peaking sensitivity
+Чувств. пикинга
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Порог контраста: Высокая ловит мелкие детали, Низкая — яркие грани.
+
+Peaking thickness
+Толщина пикинга
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Размер точек на резких краях: Тонкий (1px), Средний (2x2), Толстый (3x3).
+
+Release w/o lens
+Спуск без объектива
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: разрешить спуск с мануальными объективами через адаптер.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Свободно: Влево/Вправо ISO. Заблокир.: плёнки. Авто: Авто ISO камеры.
+
+Battery percent in viewfinder
+Заряд батареи в видоискателе
+
+Show approximate battery level (100/30/5) beside the icon.
+Показывать примерный уровень заряда (100/30/5) рядом со значком.
+
+AUTO ISO
+АВТО ISO
+
+Camera selects ISO automatically
+Камера выбирает ISO автоматически
+
+Adjust ISO freely with Left / Right
+Меняйте ISO кнопками Влево / Вправо
+
+for the current scene brightness.
+под текущую яркость сцены.
+
+and view it live in the finder.
+и смотрите прямо в видоискателе.
+
+MANUAL EXPOSURE
+РУЧНАЯ ЭКСПОЗИЦИЯ
+
+APERTURE PRIORITY
+ПРИОРИТЕТ ДИАФРАГМЫ
+
+Wheel: Aperture
+Колесо: Диафрагма
+
+Up / Down: Shutter speed
+Вверх / Вниз: Выдержка
+
+Up / Down: Exposure comp
+Вверх / Вниз: Экспокоррекция
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: БЫСТРОЕ МЕНЮ  ·  ФОТОРЕЖИМ
+
+SHOOTING MODE
+РЕЖИМ СЪЁМКИ
+
+EVALUATIVE
+ОЦЕНОЧНЫЙ
+
+PARTIAL
+ЧАСТИЧНЫЙ
+
+SPOT
+ТОЧЕЧНЫЙ
+
+CENTER-WEIGHTED
+ЦЕНТРАЛЬНО-ВЗВЕШЕННЫЙ
+
+Measures the whole frame
+Замеряет весь кадр
+
+Measures the center area
+Замеряет центральную зону
+
+Measures a tiny center spot
+Замеряет малую точку в центре
+
+Averages whole frame with
+Усредняет весь кадр с
+
+with focus-point weighting.
+с учётом точки фокусировки.
+
+for backlit subjects.
+для объектов в контровом свете.
+
+for high-contrast scenes.
+для высококонтрастных сцен.
+
+priority on the center.
+приоритетом по центру.
+
+METERING MODE
+РЕЖИМ ЗАМЕРА
+
+LENS
+ОБЪЕКТИВ
+
+EXTEND LENS
+ВЫДВИНЬТЕ ОБЪЕКТИВ
+
+Rotate the lens barrel to the shooting position
+Поверните объектив в рабочее положение
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+ВИДОИСКАТЕЛЬ ОТКРОЕТСЯ АВТОМАТИЧЕСКИ

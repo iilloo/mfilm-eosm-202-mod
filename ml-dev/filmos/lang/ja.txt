@@ -1,6 +1,5 @@
 # M-Film Canon in Japanese: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 1分以内
 
@@ -604,15 +603,6 @@ Realistic
 Basic
 ベーシック
 
-Dial in Av
-Avでダイヤル
-
-Up / Down
-上 / 下
-
-Menu only
-メニューのみ
-
 When no film
 フィルムがないとき
 
@@ -669,9 +659,6 @@ Basic: a finished roll goes straight to the darkroom. Realistic: rewind it first
 
 Film ISO
 フィルムISO
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-ロック: ロール装填中はISOがフィルムのまま。自由: 自由に変更。
 
 Flash
 フラッシュ
@@ -732,12 +719,6 @@ Widest aperture
 
 Your manual lens' widest f-stop: the ring stops there.
 お使いのMFレンズの開放F値: リングはそこで止まります。
-
-Aperture control
-絞りの操作
-
-How to turn the aperture ring in LiveView.
-ライブビューで絞りリングを回す方法。
 
 LEDs on half-press
 半押しでLED
@@ -964,14 +945,8 @@ FREE
 A film has one speed: turn
 フィルムの感度は一つ:
 
-Loading a roll sets the film's ISO;
-装填でフィルムのISOに。
-
 the dial and it comes back.
 ダイヤルを回しても戻ります。
-
-the dial changes it after that.
-その後はダイヤルで変更。
 
 FILM ISO
 フィルムISO
@@ -1356,3 +1331,184 @@ Cine night film, tungsten blue
 
 Kodak's new cine daylight stock
 Kodakの新しいシネ用デイライト
+
+# Custom EOS M features
+Evaluative
+評価測光
+
+Partial
+部分測光
+
+Spot
+スポット測光
+
+Center-wtd
+中央重点
+
+Red
+赤
+
+Yellow
+黄
+
+Green
+緑
+
+White
+白
+
+Low
+低
+
+High
+高
+
+Thin
+細
+
+Thick
+太
+
+Shooting mode
+撮影モード
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av：絞り優先。M：マニュアル露出。他のモードは非対応です。
+
+Metering mode
+測光モード
+
+How the camera measures light across the frame.
+画面全体の明るさを測る方式を選びます。
+
+Focus mode
+フォーカスモード
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF：オート。MF：マニュアル。AF+MF：AF後にリングで微調整。
+
+Focus peaking
+フォーカスピーキング
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+ピント面の輪郭を強調。MF：MF時およびAF+MFのリング操作時に有効。
+
+Peaking colour
+ピーキング色
+
+Highlight colour for focus peaking dots in LiveView.
+ライブビューのピーキング強調色を選びます。
+
+Peaking sensitivity
+ピーキング感度
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+輪郭コントラスト閾値：高は細かい部分まで、低は強い輪郭のみ表示。
+
+Peaking thickness
+ピーキング太さ
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+ピント輪郭の点サイズ：細（1px）、中（2x2）、太（3x3）。
+
+Release w/o lens
+レンズなしレリーズ
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7：マウントアダプター等の手動レンズでシャッターを許可。
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+自由：左右でISO調整。固定：フィルム感度。自動：カメラのISOオート。
+
+Battery percent in viewfinder
+ファインダー電池残量表示
+
+Show approximate battery level (100/30/5) beside the icon.
+電池アイコン横に目安残量（100/30/5）を表示します。
+
+AUTO ISO
+ISO オート
+
+Camera selects ISO automatically
+シーンの明るさに応じて
+
+Adjust ISO freely with Left / Right
+左右ボタンで自由に ISO を調整し
+
+for the current scene brightness.
+カメラが ISO を自動設定します。
+
+and view it live in the finder.
+ファインダーでリアルタイム確認できます。
+
+MANUAL EXPOSURE
+マニュアル露出
+
+APERTURE PRIORITY
+絞り優先 AE
+
+Wheel: Aperture
+ダイヤル：絞り
+
+Up / Down: Shutter speed
+上下：シャッター速度
+
+Up / Down: Exposure comp
+上下：露出補正
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET：クイックメニュー  ·  静止画モード
+
+SHOOTING MODE
+撮影モード
+
+EVALUATIVE
+評価測光
+
+PARTIAL
+部分測光
+
+SPOT
+スポット測光
+
+CENTER-WEIGHTED
+中央部重点平均
+
+Measures the whole frame
+画面全体の光を測り
+
+Measures the center area
+画面中央部を重点的に測光
+
+Measures a tiny center spot
+画面中央の狭い範囲を測光
+
+Averages whole frame with
+画面全体を平均測光しつつ
+
+with focus-point weighting.
+測距点に重み付けします。
+
+for backlit subjects.
+逆光の被写体に適しています。
+
+for high-contrast scenes.
+明暗差の大きい場面向けです。
+
+priority on the center.
+中央部を重視します。
+
+METERING MODE
+測光モード
+
+LENS
+レンズ
+
+EXTEND LENS
+レンズを繰り出してください
+
+Rotate the lens barrel to the shooting position
+レンズ鏡筒を撮影位置まで回してください
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+繰り出すと自動でファインダーが開きます

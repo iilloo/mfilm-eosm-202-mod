@@ -1,6 +1,5 @@
 # M-Film Canon in Czech: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 méně než minuta
 
@@ -604,15 +603,6 @@ Realistický
 Basic
 Základní
 
-Dial in Av
-Kolečko v Av
-
-Up / Down
-Nahoru / Dolů
-
-Menu only
-Jen v menu
-
 When no film
 Bez filmu
 
@@ -669,9 +659,6 @@ Základní: dofocený svitek jde rovnou do temné komory. Realistický: nejdří
 
 Film ISO
 ISO filmu
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Zamčené: ISO zůstává podle filmu, dokud je svitek založen. Volné: jak chcete.
 
 Flash
 Blesk
@@ -732,12 +719,6 @@ Nejširší clona
 
 Your manual lens' widest f-stop: the ring stops there.
 Nejširší clona vašeho manuálního objektivu: kroužek se tam zastaví.
-
-Aperture control
-Ovládání clony
-
-How to turn the aperture ring in LiveView.
-Jak otáčet clonovým kroužkem v LiveView.
 
 LEDs on half-press
 LED při namáčknutí
@@ -964,14 +945,8 @@ VOLNÉ
 A film has one speed: turn
 Film má jednu citlivost: otočte
 
-Loading a roll sets the film's ISO;
-Založení nastaví ISO filmu;
-
 the dial and it comes back.
 kolečkem a vrátí se zpět.
-
-the dial changes it after that.
-pak ho mění kolečko.
 
 FILM ISO
 ISO FILMU
@@ -1356,3 +1331,184 @@ Noční kinofilm, žárovková modř
 
 Kodak's new cine daylight stock
 Nový denní kinofilm Kodak
+
+# Custom EOS M features
+Evaluative
+Poměrové
+
+Partial
+Částečné
+
+Spot
+Bodové
+
+Center-wtd
+Se zdůr. stř.
+
+Red
+Červená
+
+Yellow
+Žlutá
+
+Green
+Zelená
+
+White
+Bílá
+
+Low
+Nízká
+
+High
+Vysoká
+
+Thin
+Tenký
+
+Thick
+Silný
+
+Shooting mode
+Režim snímání
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: priorita clony. M: plně manuální. Jiné režimy nejsou podporovány.
+
+Metering mode
+Režim měření
+
+How the camera measures light across the frame.
+Jak fotoaparát měří světlo v záběru.
+
+Focus mode
+Režim ostření
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: autofokus. MF: ruční. AF+MF: AF a doostření prstencem.
+
+Focus peaking
+Focus peaking
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Zvýrazní ostré hrany. MF: aktivní v MF a při otáčení kroužkem v AF+MF.
+
+Peaking colour
+Barva peakingu
+
+Highlight colour for focus peaking dots in LiveView.
+Barva zvýraznění bodů focus peakingu v LiveView.
+
+Peaking sensitivity
+Citlivost peakingu
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Práh kontrastu: Vysoká zachytí jemné detaily, Nízká jen silné hrany.
+
+Peaking thickness
+Tloušťka peakingu
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Velikost bodů na ostrých hranách: Tenký (1px), Střední (2x2), Silný (3x3).
+
+Release w/o lens
+Spoušť bez obj.
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: povolit spoušť s adaptovanými manuálními objektivy.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Volné: Vlevo/Vpravo mění ISO. Zamčeno: ISO filmu. Auto: Auto ISO.
+
+Battery percent in viewfinder
+Stav baterie v hledáčku
+
+Show approximate battery level (100/30/5) beside the icon.
+Zobrazí přibližný stav baterie (100/30/5) vedle ikony.
+
+AUTO ISO
+AUTO ISO
+
+Camera selects ISO automatically
+Fotoaparát zvolí ISO automaticky
+
+Adjust ISO freely with Left / Right
+ISO měňte tlačítky Vlevo / Vpravo
+
+for the current scene brightness.
+podle jasu aktuální scény.
+
+and view it live in the finder.
+a sledujte jej živě v hledáčku.
+
+MANUAL EXPOSURE
+MANUÁLNÍ EXPOZICE
+
+APERTURE PRIORITY
+PRIORITA CLONY
+
+Wheel: Aperture
+Volič: Clona
+
+Up / Down: Shutter speed
+Nahoru / Dolů: Čas závěrky
+
+Up / Down: Exposure comp
+Nahoru / Dolů: Kompenzace exp.
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: RYCHLÉ MENU  ·  REŽIM FOTO
+
+SHOOTING MODE
+REŽIM SNÍMÁNÍ
+
+EVALUATIVE
+POMĚROVÉ
+
+PARTIAL
+ČÁSTEČNÉ
+
+SPOT
+BODOVÉ
+
+CENTER-WEIGHTED
+SE ZDŮRAZNĚNÝM STŘEDEM
+
+Measures the whole frame
+Měří celý záběr
+
+Measures the center area
+Měří středovou oblast
+
+Measures a tiny center spot
+Měří malý bod uprostřed
+
+Averages whole frame with
+Průměruje celý záběr s
+
+with focus-point weighting.
+váhou na ostřicím bodu.
+
+for backlit subjects.
+pro objekty v protisvětle.
+
+for high-contrast scenes.
+pro vysoce kontrastní scény.
+
+priority on the center.
+důrazem na střed.
+
+METERING MODE
+REŽIM MĚŘENÍ
+
+LENS
+OBJEKTIV
+
+EXTEND LENS
+VYSUŇTE OBJEKTIV
+
+Rotate the lens barrel to the shooting position
+Otočte tubus objektivu do polohy pro snímání
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+HLEDÁČEK SE OTEVŘE AUTOMATICKY

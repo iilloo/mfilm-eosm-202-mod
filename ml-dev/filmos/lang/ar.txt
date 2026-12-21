@@ -1,6 +1,5 @@
 # M-Film Canon in Arabic: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 أقل من دقيقة
 
@@ -604,15 +603,6 @@ Realistic
 Basic
 أساسي
 
-Dial in Av
-القرص في Av
-
-Up / Down
-أعلى / أسفل
-
-Menu only
-القائمة فقط
-
 When no film
 عند غياب الفيلم
 
@@ -669,9 +659,6 @@ Basic: a finished roll goes straight to the darkroom. Realistic: rewind it first
 
 Film ISO
 ISO الفيلم
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-مقفل: يبقى ISO على قيمة الفيلم ما دامت اللفة فيه. حر: غيره كما تشاء.
 
 Flash
 الفلاش
@@ -732,12 +719,6 @@ Widest aperture
 
 Your manual lens' widest f-stop: the ring stops there.
 أوسع فتحة لعدستك اليدوية: تتوقف الحلقة عندها.
-
-Aperture control
-التحكم بالفتحة
-
-How to turn the aperture ring in LiveView.
-كيف تدار حلقة الفتحة في LiveView.
 
 LEDs on half-press
 المصابيح عند نصف الضغط
@@ -964,14 +945,8 @@ FREE
 A film has one speed: turn
 للفيلم حساسية واحدة: أدر
 
-Loading a roll sets the film's ISO;
-التحميل يضبط ISO الفيلم؛
-
 the dial and it comes back.
 القرص وستعود.
-
-the dial changes it after that.
-ثم يغيرها القرص.
 
 FILM ISO
 ISO الفيلم
@@ -1356,3 +1331,184 @@ Cine night film, tungsten blue
 
 Kodak's new cine daylight stock
 فيلم Kodak السينمائي النهاري الجديد
+
+# Custom EOS M features
+Evaluative
+تقييمي
+
+Partial
+جزئي
+
+Spot
+نقطي
+
+Center-wtd
+مركزي
+
+Red
+أحمر
+
+Yellow
+أصفر
+
+Green
+أخضر
+
+White
+أبيض
+
+Low
+منخفض
+
+High
+عالي
+
+Thin
+رفيع
+
+Thick
+سميك
+
+Shooting mode
+وضع التصوير
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: أولوية الفتحة. M: يدوي بالكامل. الأوضاع الأخرى غير مدعومة.
+
+Metering mode
+وضع القياس
+
+How the camera measures light across the frame.
+كيف تقيس الكاميرا الإضاءة عبر الإطار.
+
+Focus mode
+وضع التركيز
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: تلقائي. MF: يدوي. AF+MF: تلقائي ثم ضبط دقيق بالحلقة.
+
+Focus peaking
+تحديد حدة التركيز
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+تمييز الحواف الحادة. MF: نشط في MF وأثناء تدوير الحلقة في AF+MF.
+
+Peaking colour
+لون التحديد
+
+Highlight colour for focus peaking dots in LiveView.
+لون نقاط تحديد التركيز في العرض المباشر.
+
+Peaking sensitivity
+حساسية التحديد
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+عتبة التباين: عالي يلتقط التفاصيل الدقيقة، منخفض يظهر أقوى الحواف.
+
+Peaking thickness
+سمك التحديد
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+حجم النقاط على الحواف الحادة: رفيع (1px)، متوسط (2x2)، سميك (3x3).
+
+Release w/o lens
+الغالق بدون عدسة
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: السماح بالتصوير مع العدسات اليدوية المحولة.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+حر: يسار/يمين لضبط ISO. مقفل: سرعة الفيلم. تلقائي: ISO تلقائي.
+
+Battery percent in viewfinder
+مستوى البطارية في المنظار
+
+Show approximate battery level (100/30/5) beside the icon.
+إظهار مستوى البطارية التقريبي (100/30/5) بجانب الأيقونة.
+
+AUTO ISO
+ISO تلقائي
+
+Camera selects ISO automatically
+تختار الكاميرا ISO تلقائيا
+
+Adjust ISO freely with Left / Right
+اضبط ISO بحرية عبر يسار / يمين
+
+for the current scene brightness.
+حسب سطوع المشهد الحالي.
+
+and view it live in the finder.
+وشاهده مباشرة في المنظار.
+
+MANUAL EXPOSURE
+تعريض يدوي
+
+APERTURE PRIORITY
+أولوية فتحة العدسة
+
+Wheel: Aperture
+القرص: فتحة العدسة
+
+Up / Down: Shutter speed
+أعلى / أسفل: سرعة الغالق
+
+Up / Down: Exposure comp
+أعلى / أسفل: تعويض التعريض
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: القائمة السريعة  ·  وضع الصور
+
+SHOOTING MODE
+وضع التصوير
+
+EVALUATIVE
+تقييمي
+
+PARTIAL
+جزئي
+
+SPOT
+نقطي
+
+CENTER-WEIGHTED
+مرجح للمركز
+
+Measures the whole frame
+يقيس الإطار بالكامل
+
+Measures the center area
+يقيس المنطقة الوسطى
+
+Measures a tiny center spot
+يقيس نقطة صغيرة بالمركز
+
+Averages whole frame with
+يحسب متوسط الإطار مع
+
+with focus-point weighting.
+مع ترجيح نقطة التركيز.
+
+for backlit subjects.
+للمواضيع ذات الإضاءة الخلفية.
+
+for high-contrast scenes.
+للمشاهد عالية التباين.
+
+priority on the center.
+الأولوية لمنطقة المركز.
+
+METERING MODE
+وضع القياس
+
+LENS
+العدسة
+
+EXTEND LENS
+أخرج العدسة
+
+Rotate the lens barrel to the shooting position
+أدر أسطوانة العدسة إلى وضع التصوير
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+سيفتح المنظار تلقائيا

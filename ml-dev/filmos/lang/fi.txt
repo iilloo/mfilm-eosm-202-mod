@@ -1,6 +1,5 @@
 # M-Film Canon in Finnish: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 alle minuutti
 
@@ -604,15 +603,6 @@ Realistinen
 Basic
 Perus
 
-Dial in Av
-Kiekko Av:ssa
-
-Up / Down
-Ylös / Alas
-
-Menu only
-Vain valikko
-
 When no film
 Kun ei filmiä
 
@@ -669,9 +659,6 @@ Perus: valmis rulla menee suoraan pimiöön. Realistinen: kelaa ensin.
 
 Film ISO
 Filmin ISO
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Lukittu: ISO pysyy filmin arvossa rullan ollessa sisällä. Vapaa: säädä vapaasti.
 
 Flash
 Salama
@@ -732,12 +719,6 @@ Suurin aukko
 
 Your manual lens' widest f-stop: the ring stops there.
 Manuaaliobjektiivisi suurin aukko: rengas pysähtyy siihen.
-
-Aperture control
-Aukon ohjaus
-
-How to turn the aperture ring in LiveView.
-Miten aukkorengasta käännetään LiveView'ssa.
 
 LEDs on half-press
 LEDit puolipainalla
@@ -964,14 +945,8 @@ VAPAA
 A film has one speed: turn
 Filmillä on yksi herkkyys:
 
-Loading a roll sets the film's ISO;
-Lataus asettaa filmin ISOn;
-
 the dial and it comes back.
 käännä kiekkoa, se palaa.
-
-the dial changes it after that.
-sen jälkeen kiekko muuttaa sitä.
 
 FILM ISO
 FILMIN ISO
@@ -1356,3 +1331,184 @@ Elokuvan yöfilmi, keinovalon sini
 
 Kodak's new cine daylight stock
 Kodakin uusi päivänvalo-elokuvafilmi
+
+# Custom EOS M features
+Evaluative
+Arvioiva
+
+Partial
+Osa-alue
+
+Spot
+Piste
+
+Center-wtd
+Keskustap.
+
+Red
+Punainen
+
+Yellow
+Keltainen
+
+Green
+Vihreä
+
+White
+Valkoinen
+
+Low
+Matala
+
+High
+Korkea
+
+Thin
+Ohut
+
+Thick
+Paksu
+
+Shooting mode
+Kuvaustila
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: aukon esivalinta. M: käsisäätö. Muita tiloja ei tueta.
+
+Metering mode
+Mittaustapa
+
+How the camera measures light across the frame.
+Miten kamera mittaa valon kuva-alalta.
+
+Focus mode
+Tarkennustila
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: automaatti. MF: käsitarkennus. AF+MF: AF ja hienosäätö renkaalla.
+
+Focus peaking
+Tarkennuskorostus
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Korosta terävät reunat. MF: käytössä MF:ssä ja renkaalla AF+MF:ssä.
+
+Peaking colour
+Korostusväri
+
+Highlight colour for focus peaking dots in LiveView.
+Tarkennuskorostuksen pisteiden väri LiveView-näkymässä.
+
+Peaking sensitivity
+Korostusherkkyys
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Kontrastiraja: Korkea löytää hienot yksityiskohdat, Matala vahvat reunat.
+
+Peaking thickness
+Korostuksen paksuus
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Pisteen koko terävillä reunoilla: Ohut (1px), Keski (2x2), Paksu (3x3).
+
+Release w/o lens
+Laukaisu ilman obj.
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: salli laukaisu sovitetuilla käsitarkenteisilla objektiiveilla.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Vapaa: Vas./Oik. säätää ISOa. Lukittu: filmin ISO. Auto: Auto-ISO.
+
+Battery percent in viewfinder
+Akkutaso etsimessä
+
+Show approximate battery level (100/30/5) beside the icon.
+Näytä arvioitu akkutaso (100/30/5) kuvakkeen vieressä.
+
+AUTO ISO
+AUTO ISO
+
+Camera selects ISO automatically
+Kamera valitsee ISOn automaattisesti
+
+Adjust ISO freely with Left / Right
+Säädä ISOa vapaasti Vasen / Oikea
+
+for the current scene brightness.
+nykyisen kirkkauden mukaan.
+
+and view it live in the finder.
+ja näe se suorana etsimessä.
+
+MANUAL EXPOSURE
+KÄSIVALOTUS
+
+APERTURE PRIORITY
+AUKON ESIVALINTA
+
+Wheel: Aperture
+Kiekko: Aukko
+
+Up / Down: Shutter speed
+Ylös / Alas: Valotusaika
+
+Up / Down: Exposure comp
+Ylös / Alas: Valotuksen korjaus
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: PIKAVALIKKO  ·  KUVAUSTILA
+
+SHOOTING MODE
+KUVAUSTILA
+
+EVALUATIVE
+ARVIOIVA
+
+PARTIAL
+OSA-ALUE
+
+SPOT
+PISTEMITTAUS
+
+CENTER-WEIGHTED
+KESKUSTAPAINOTTEINEN
+
+Measures the whole frame
+Mittaa koko kuva-alan
+
+Measures the center area
+Mittaa keskialueen
+
+Measures a tiny center spot
+Mittaa pienen keskustapisteen
+
+Averages whole frame with
+Keskiarvo koko kuvasta
+
+with focus-point weighting.
+tarkennuspisteen painotuksella.
+
+for backlit subjects.
+vastavalokohteille.
+
+for high-contrast scenes.
+suurikontrastisille kohteille.
+
+priority on the center.
+keskustaa painottaen.
+
+METERING MODE
+MITTAUSTAPA
+
+LENS
+OBJEKTIIVI
+
+EXTEND LENS
+AVAA OBJEKTIIVI
+
+Rotate the lens barrel to the shooting position
+Kierrä objektiivi kuvausasentoon
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+ETSIN AVAUTUU AUTOMAATTISESTI

@@ -1,6 +1,5 @@
 # M-Film Canon in Swedish: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 under en minut
 
@@ -604,15 +603,6 @@ Realistisk
 Basic
 Enkel
 
-Dial in Av
-Hjul i Av
-
-Up / Down
-Upp / Ned
-
-Menu only
-Bara meny
-
 When no film
 Utan film
 
@@ -669,9 +659,6 @@ Enkel: en slutfotad rulle går direkt till mörkrummet. Realistisk: spola tillba
 
 Film ISO
 Film-ISO
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Låst: ISO stannar på filmens medan en rulle är i. Fri: vrid som du vill.
 
 Flash
 Blixt
@@ -732,12 +719,6 @@ Största bländare
 
 Your manual lens' widest f-stop: the ring stops there.
 Ditt manuella objektivs största bländare: ringen stannar där.
-
-Aperture control
-Bländarstyrning
-
-How to turn the aperture ring in LiveView.
-Hur bländarringen vrids i LiveView.
 
 LEDs on half-press
 Lysdioder vid halvtryck
@@ -964,14 +945,8 @@ FRI
 A film has one speed: turn
 En film har en känslighet: vrid
 
-Loading a roll sets the film's ISO;
-Laddning sätter filmens ISO;
-
 the dial and it comes back.
 på hjulet så kommer den tillbaka.
-
-the dial changes it after that.
-sedan ändrar hjulet den.
 
 FILM ISO
 FILM-ISO
@@ -1356,3 +1331,184 @@ Bio-nattfilm, tungstenblått
 
 Kodak's new cine daylight stock
 Kodaks nya bio-dagsljusfilm
+
+# Custom EOS M features
+Evaluative
+Evaluerande
+
+Partial
+Utsnitt
+
+Spot
+Spot
+
+Center-wtd
+Centrumvägd
+
+Red
+Röd
+
+Yellow
+Gul
+
+Green
+Grön
+
+White
+Vit
+
+Low
+Låg
+
+High
+Hög
+
+Thin
+Tunn
+
+Thick
+Tjock
+
+Shooting mode
+Fotograferingsläge
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: bländarprioritet. M: helt manuellt. Andra lägen stöds inte.
+
+Metering mode
+Ljusmätning
+
+How the camera measures light across the frame.
+Hur kameran mäter ljuset över bilden.
+
+Focus mode
+Fokusläge
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: autofokus. MF: manuell fokus. AF+MF: AF och finjustera med ringen.
+
+Focus peaking
+Fokuspeaking
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Markera skarpa kanter. MF: aktivt i MF och när ringen vrids i AF+MF.
+
+Peaking colour
+Peaking-färg
+
+Highlight colour for focus peaking dots in LiveView.
+Markeringsfärg för fokuspeaking-punkter i LiveView.
+
+Peaking sensitivity
+Peaking-känslighet
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Kontrasttröskel: Hög fångar fina detaljer, Låg visar starkaste kanter.
+
+Peaking thickness
+Peaking-tjocklek
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Punktstorlek på skarpa kanter: Tunn (1px), Medel (2x2), Tjock (3x3).
+
+Release w/o lens
+Utlös utan objektiv
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: tillåt avtryck med anpassade manuella objektiv.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Fri: Vänster/Höger ändrar ISO. Låst: filmens ISO. Auto: Auto-ISO.
+
+Battery percent in viewfinder
+Batterinivå i sökare
+
+Show approximate battery level (100/30/5) beside the icon.
+Visa ungefärlig batterinivå (100/30/5) bredvid ikonen.
+
+AUTO ISO
+AUTO ISO
+
+Camera selects ISO automatically
+Kameran väljer ISO automatiskt
+
+Adjust ISO freely with Left / Right
+Ändra ISO fritt med Vänster / Höger
+
+for the current scene brightness.
+efter scenens ljusstyrka.
+
+and view it live in the finder.
+och se det direkt i sökaren.
+
+MANUAL EXPOSURE
+MANUELL EXPONERING
+
+APERTURE PRIORITY
+BLÄNDARPRIORITET
+
+Wheel: Aperture
+Hjul: Bländare
+
+Up / Down: Shutter speed
+Upp / Ned: Slutartid
+
+Up / Down: Exposure comp
+Upp / Ned: Exponeringskomp.
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: SNABBMENY  ·  FOTOLÄGE
+
+SHOOTING MODE
+FOTOGRAFERINGSLÄGE
+
+EVALUATIVE
+EVALUERANDE
+
+PARTIAL
+UTSNITTSMÄTNING
+
+SPOT
+SPOTMÄTNING
+
+CENTER-WEIGHTED
+CENTRUMVÄGD
+
+Measures the whole frame
+Mäter hela bildytan
+
+Measures the center area
+Mäter mittområdet
+
+Measures a tiny center spot
+Mäter en liten punkt i mitten
+
+Averages whole frame with
+Medelvärde över hela bilden
+
+with focus-point weighting.
+med viktning på fokuspunkten.
+
+for backlit subjects.
+för motiv i motljus.
+
+for high-contrast scenes.
+för kontrastrika scener.
+
+priority on the center.
+med tyngdpunkt i mitten.
+
+METERING MODE
+LJUSMÄTNING
+
+LENS
+OBJEKTIV
+
+EXTEND LENS
+FÄLL UT OBJEKTIV
+
+Rotate the lens barrel to the shooting position
+Vrid objektivet till fotograferingsläge
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+SÖKAREN ÖPPNAS AUTOMATISKT

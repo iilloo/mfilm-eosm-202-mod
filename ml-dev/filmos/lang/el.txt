@@ -1,6 +1,5 @@
 # M-Film Canon in Greek: each text of the film OS as its sources have it (the English), and under it
 # the translation. tools/i18n/pack.py builds the camera's file from this; tools/i18n/README.md says how.
-
 under a minute
 κάτω από ένα λεπτό
 
@@ -604,15 +603,6 @@ Realistic
 Basic
 Βασικό
 
-Dial in Av
-Τροχός σε Av
-
-Up / Down
-Πάνω / Κάτω
-
-Menu only
-Μόνο μενού
-
 When no film
 Χωρίς φιλμ
 
@@ -669,9 +659,6 @@ Basic: a finished roll goes straight to the darkroom. Realistic: rewind it first
 
 Film ISO
 ISO φιλμ
-
-Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.
-Κλειδωμένο: το ISO μένει του φιλμ όσο έχει ρολό. Ελεύθερο: όπως θέλετε.
 
 Flash
 Φλας
@@ -732,12 +719,6 @@ Widest aperture
 
 Your manual lens' widest f-stop: the ring stops there.
 Το μέγιστο διάφραγμα του χειροκίνητου φακού σας: ο δακτύλιος σταματά εκεί.
-
-Aperture control
-Έλεγχος διαφράγματος
-
-How to turn the aperture ring in LiveView.
-Πώς γυρίζει ο δακτύλιος διαφράγματος στο LiveView.
 
 LEDs on half-press
 LED στο μισοπάτημα
@@ -964,14 +945,8 @@ FREE
 A film has one speed: turn
 Ένα φιλμ έχει μία ευαισθησία:
 
-Loading a roll sets the film's ISO;
-Η φόρτωση ορίζει το ISO του·
-
 the dial and it comes back.
 γυρίστε τον τροχό, επιστρέφει.
-
-the dial changes it after that.
-μετά ο τροχός το αλλάζει.
 
 FILM ISO
 ISO ΦΙΛΜ
@@ -1356,3 +1331,184 @@ Cine night film, tungsten blue
 
 Kodak's new cine daylight stock
 Το νέο φιλμ σινεμά ημέρας της Kodak
+
+# Custom EOS M features
+Evaluative
+Αξιολόγησης
+
+Partial
+Μερική
+
+Spot
+Σημειακή
+
+Center-wtd
+Κεντροβαρής
+
+Red
+Κόκκινο
+
+Yellow
+Κίτρινο
+
+Green
+Πράσινο
+
+White
+Λευκό
+
+Low
+Χαμηλή
+
+High
+Υψηλή
+
+Thin
+Λεπτό
+
+Thick
+Χοντρό
+
+Shooting mode
+Λειτουργία λήψης
+
+Av: aperture priority. M: full manual. Other modes are not supported.
+Av: προτεραιότητα διαφράγματος. M: χειροκίνητη. Άλλες δεν υποστηρίζονται.
+
+Metering mode
+Τρόπος φωτομέτρησης
+
+How the camera measures light across the frame.
+Πώς η κάμερα μετρά το φως στο κάδρο.
+
+Focus mode
+Λειτουργία εστίασης
+
+AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.
+AF: αυτόματη. MF: χειροκίνητη. AF+MF: AF και μικρορύθμιση με δακτύλιο.
+
+Focus peaking
+Focus peaking
+
+Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.
+Επισήμανση καθαρών ακμών. MF: ενεργό σε MF και στον δακτύλιο σε AF+MF.
+
+Peaking colour
+Χρώμα peaking
+
+Highlight colour for focus peaking dots in LiveView.
+Χρώμα επισήμανσης για τα σημεία focus peaking στο LiveView.
+
+Peaking sensitivity
+Ευαισθησία peaking
+
+Edge contrast threshold: High catches finer detail, Low shows strongest edges.
+Όριο αντίθεσης: Υψηλή πιάνει λεπτομέρειες, Χαμηλή μόνο έντονες ακμές.
+
+Peaking thickness
+Πάχος peaking
+
+Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).
+Μέγεθος κουκκίδων σε εστιασμένες ακμές: Λεπτό (1px), Μεσαίο (2x2), Χοντρό (3x3).
+
+Release w/o lens
+Λήψη χωρίς φακό
+
+Canon C.Fn-7: allow shutter release with adapted manual lenses.
+Canon C.Fn-7: επιτρέπει τη λήψη με χειροκίνητους φακούς μέσω αντάπτορα.
+
+Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO.
+Ελεύθερο: Αριστ./Δεξ. ρυθμίζει ISO. Κλειδ.: φιλμ. Αυτ.: Αυτόματο ISO.
+
+Battery percent in viewfinder
+Επίπεδο μπαταρίας στο σκόπευτρο
+
+Show approximate battery level (100/30/5) beside the icon.
+Εμφάνιση κατά προσέγγιση επιπέδου μπαταρίας (100/30/5) δίπλα στο εικονίδιο.
+
+AUTO ISO
+ΑΥΤΟΜΑΤΟ ISO
+
+Camera selects ISO automatically
+Η κάμερα επιλέγει ISO αυτόματα
+
+Adjust ISO freely with Left / Right
+Ρυθμίστε το ISO με Αριστερά / Δεξιά
+
+for the current scene brightness.
+για τη φωτεινότητα της σκηνής.
+
+and view it live in the finder.
+και δείτε το ζωντανά στο σκόπευτρο.
+
+MANUAL EXPOSURE
+ΧΕΙΡΟΚΙΝΗΤΗ ΕΚΘΕΣΗ
+
+APERTURE PRIORITY
+ΠΡΟΤΕΡΑΙΟΤΗΤΑ ΔΙΑΦΡΑΓΜΑΤΟΣ
+
+Wheel: Aperture
+Ροδέλα: Διάφραγμα
+
+Up / Down: Shutter speed
+Πάνω / Κάτω: Ταχύτητα κλείστρου
+
+Up / Down: Exposure comp
+Πάνω / Κάτω: Αντιστάθμιση έκθεσης
+
+SET: QUICK MENU  ·  PHOTO MODE
+SET: ΓΡΗΓΟΡΟ ΜΕΝΟΥ  ·  ΛΕΙΤ. ΦΩΤΟ
+
+SHOOTING MODE
+ΛΕΙΤΟΥΡΓΙΑ ΛΗΨΗΣ
+
+EVALUATIVE
+ΑΞΙΟΛΟΓΗΣΗΣ
+
+PARTIAL
+ΜΕΡΙΚΗ
+
+SPOT
+ΣΗΜΕΙΑΚΗ
+
+CENTER-WEIGHTED
+ΚΕΝΤΡΟΒΑΡΗΣ ΜΕΣΗ
+
+Measures the whole frame
+Μετρά ολόκληρο το κάδρο
+
+Measures the center area
+Μετρά την κεντρική περιοχή
+
+Measures a tiny center spot
+Μετρά ένα μικρό κεντρικό σημείο
+
+Averages whole frame with
+Υπολογίζει μέσο όρο κάδρου με
+
+with focus-point weighting.
+στάθμιση στο σημείο εστίασης.
+
+for backlit subjects.
+για θέματα με οπίσθιο φωτισμό.
+
+for high-contrast scenes.
+για σκηνές υψηλής αντίθεσης.
+
+priority on the center.
+προτεραιότητα στο κέντρο.
+
+METERING MODE
+ΤΡΟΠΟΣ ΦΩΤΟΜΕΤΡΗΣΗΣ
+
+LENS
+ΦΑΚΟΣ
+
+EXTEND LENS
+ΕΚΤΕΙΝΕΤΕ ΤΟΝ ΦΑΚΟ
+
+Rotate the lens barrel to the shooting position
+Περιστρέψτε τον φακό στη θέση λήψης
+
+VIEWFINDER WILL OPEN AUTOMATICALLY
+ΤΟ ΣΚΟΠΕΥΤΡΟ ΘΑ ΑΝΟΙΞΕΙ ΑΥΤΟΜΑΤΑ

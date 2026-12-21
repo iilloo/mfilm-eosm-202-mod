@@ -432,14 +432,26 @@ static void filmhook_task()
     while (!filmroll_boot_curtain_done && !ml_shutdown_requested && !is_movie_mode())
     {
         int now_p2 = get_ms_clock();
-        if (!stage_a_held && DISPLAY_STATEOBJ && DISPLAY_IS_ON && bmp_vram())
+        uint8_t *vram_a = bmp_vram();
+        if (!stage_a_held && DISPLAY_STATEOBJ && DISPLAY_IS_ON && vram_a)
         {
             canon_gui_disable_front_buffer();
+            /* Pure-RAM fill with BOOT_COL_BLACK (COLOR_BLACK = 2, 100% opaque
+             * black even in Canon's default LUT) with ZERO LCD_Palette/DispDev
+             * MMIO writes: blocks native LV YUV & icons from frame 0 without
+             * triggering the DispDev light gray-blue flash. */
+            BMP_LOCK( filmhook_fill_full_vram(vram_a, BOOT_COL_BLACK); )
+            uint8_t *idle_a = bmp_vram_idle();
+            if (idle_a && idle_a != vram_a)
+                BMP_LOCK( filmhook_fill_full_vram(idle_a, BOOT_COL_BLACK); )
             stage_a_held = 1;
         }
-        else if (stage_a_held && !canon_gui_front_buffer_disabled())
+        else if (stage_a_held)
         {
-            canon_gui_disable_front_buffer();
+            if (!canon_gui_front_buffer_disabled())
+                canon_gui_disable_front_buffer();
+            if (vram_a && vram_a[360 + 198 * BMPPITCH] != BOOT_COL_BLACK)
+                BMP_LOCK( filmhook_fill_full_vram(vram_a, BOOT_COL_BLACK); )
         }
         if (now_p2 >= 3000 ||
             (now_p2 >= 720 && (now_p2 - filmroll_boot_t_disp) >= 350) ||

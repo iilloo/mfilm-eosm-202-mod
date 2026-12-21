@@ -305,12 +305,10 @@ static int film_movie_mode()
 #endif
 }
 
-static volatile int lens_retract_icu_detected = 0;
-
 static int shooting_screen()
 {
     return (lv || !FOS_LV_ONLY) && display_idle() && !film_movie_mode() &&
-           !lens_retract_icu_detected && !filmroll_is_lv_err_dialog();
+           !filmroll_is_lv_err_dialog();
 }
 
 /* Canon's screen is always held while the HUD or the plate is up (hud_step),
@@ -812,7 +810,7 @@ static int lens_retracted_now(void)
     if (filmroll_icu_keys_active && gui_state == 6)
         gs_ok = 1;
 #endif
-    int blocked = filmroll_is_lv_err_dialog() || !display_idle() || lens_retract_icu_detected;
+    int blocked = filmroll_is_lv_err_dialog() || !display_idle();
     return ml_started && lv && !lv_paused && DISPLAY_IS_ON && CURRENT_GUI_MODE == 0 &&
            gs_ok && blocked && !film_movie_mode() && job_state_ready_to_take_pic() &&
            !get_halfshutter_pressed() && !ml_shutdown_requested;
@@ -1135,7 +1133,7 @@ static int eosm_icu_want(int now)
      * switching PROP_GUI_STATE 0 -> 6, otherwise Canon wipes the BMP buffer
      * mid-loading screen and causes a 1-frame blink on READY. */
     return (filmroll_boot_curtain_done && lv && (display_idle() || gui_state == 6) && !ui_running &&
-            !lens_retract_icu_detected && !filmroll_is_lv_err_dialog() && !canon_menu_allowed && !wake_from_sleep &&
+            !filmroll_is_lv_err_dialog() && !canon_menu_allowed && !wake_from_sleep &&
             !ml_shutdown_requested && DISPLAY_IS_ON && CURRENT_GUI_MODE == 0 &&
             !get_halfshutter_pressed() && job_state_ready_to_take_pic() &&
             !is_movie_mode() && now >= icu_unlock_after_ms && (now - last_shot_ms > 1500));
@@ -1152,9 +1150,6 @@ static void eosm_icu_keys_step(void)
     {
         if (gui_state == 6)
         {
-            /* When a collapsible lens is retracted with display_idle()==1, Canon
-             * transiently reports gui_state==6 for ~200-350 ms before bouncing it
-             * back to 0. Only clear the rejection streak after 800 ms uninterrupted. */
             if (!gs6_stable_since) gs6_stable_since = now ? now : 1;
             else if (now - gs6_stable_since >= 800) icu_reject_streak = 0;
         }
@@ -1163,24 +1158,21 @@ static void eosm_icu_keys_step(void)
             gs6_stable_since = 0;
             if (!filmroll_icu_keys_active || gui_state == GUISTATE_IDLE)
             {
-                if (now - icu_unlock_last_req_ms >= 200)
+                /* Stepped backoff when Canon transiently bounces PROP_GUI_STATE 6 -> 0
+                 * during early LV settle; never misclassify as retracted lens. */
+                int retry_ms = (icu_reject_streak >= 3) ? 1000 : 250;
+                if (now - icu_unlock_last_req_ms >= retry_ms)
                 {
                     static int logged = 0;
                     if (filmroll_icu_keys_active && icu_last_try_ms && (now - icu_last_try_ms <= 2200))
-                        icu_reject_streak++;
+                    {
+                        if (icu_reject_streak < 10) icu_reject_streak++;
+                    }
                     else
-                        icu_reject_streak = 0;
-                    icu_last_try_ms = now;
-                    if (icu_reject_streak >= 2)
                     {
                         icu_reject_streak = 0;
-                        lens_retract_icu_detected = 1;
-                        dbg("icu: PROP_GUI_STATE 0->6 rejected repeatedly (lens ex=%d ap=%d/%d fl=%d '%s'), opening lens prompt",
-                            lens_info.lens_exists, lens_info.raw_aperture, lens_info.raw_aperture_min,
-                            lens_info.focal_len, lens_info.name);
-                        eosm_icu_keys_release(1, now);
-                        return;
                     }
+                    icu_last_try_ms = now;
                     filmroll_icu_keys_active = 1;
                     filmroll_icu_swallow_0_until = 0;
                     icu_unlock_last_req_ms = now;
@@ -1384,7 +1376,6 @@ static void filmroll_shutdown_cleanup(void)
 {
     if (shutdown_cleaned) return;
     shutdown_cleaned = 1;
-    lens_retract_icu_detected = 0;
 #if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
     eosm_icu_keys_release(0, get_ms_clock());
 #endif
@@ -1456,7 +1447,6 @@ static int film_ui_close()
         /* Power-off / display-off path: fill both VRAMs with opaque COLOR_BLACK (2)
          * BEFORE restoring Canon's palette so Canon's Sensor Cleaning screen draws
          * on solid pure black (no green flash and no frozen LiveView behind it). */
-        lens_retract_icu_detected = 0;
         fill_both_vram_black();
         palette_canon();
         vram_shown = 0;
@@ -1763,51 +1753,6 @@ void fos_port_sleep(int ms)
         idle_wakeup_reset_counters(-10);
         last_wake = now;
     }
-#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
-    /* When EXTEND LENS was entered via ICU PROP_GUI_STATE rejection fallback
-     * (display_idle()==1 on cold boot), probe PROP_GUI_STATE=6 every 1100 ms.
-     * While retracted, Canon bounces gui_state 6 -> 0 in ~200-350 ms; require
-     * 800 ms uninterrupted gui_state==6 before declaring the lens extended.
-     * NEVER clear lens_retract_icu_detected on transient display_idle()==0 flickers. */
-    if (ui_is_lens_wait && lens_retract_icu_detected)
-    {
-        static int probe_session = 0;
-        static int last_icu_probe = 0;
-        static int gs6_since = 0;
-        if (probe_session != ui_lens_wait_start_ms)
-        {
-            probe_session = ui_lens_wait_start_ms;
-            last_icu_probe = 0;
-            gs6_since = 0;
-        }
-        if (!display_idle() || filmroll_is_lv_err_dialog())
-        {
-            gs6_since = 0;
-        }
-        else if (gui_state == 6)
-        {
-            if (!gs6_since) gs6_since = now ? now : 1;
-            else if (now - gs6_since >= 800)
-            {
-                lens_retract_icu_detected = 0;
-                gs6_since = 0;
-                dbg("lens wait: ICU probe accepted (gs=6 stable 800ms), lens extended");
-            }
-        }
-        else
-        {
-            gs6_since = 0;
-            if (now - ui_lens_wait_start_ms >= 600 && (!last_icu_probe || now - last_icu_probe >= 1100))
-            {
-                uint32_t st6 = 6;
-                filmroll_icu_keys_active = 1;
-                filmroll_icu_swallow_0_until = 0;
-                prop_request_change(PROP_GUI_STATE, &st6, sizeof(st6));
-                last_icu_probe = now ? now : 1;
-            }
-        }
-    }
-#endif
     uint32_t probe = shamem_read(LCD_Palette[3 * PALETTE_PROBE]);
     uint32_t probe0 = ui_is_lens_wait ? shamem_read(LCD_Palette[0]) : 0;
     if ((probe && probe != palette_probe) ||
@@ -3402,21 +3347,40 @@ static void hud_step()
             shot_bmp_hidden = 0;
             shot_visible_since = 0;
             shot_reheld = 0;
-            if (!filmroll_boot_curtain_done)
+            int from_boot = !filmroll_boot_curtain_done;
+            if (from_boot)
                 boot_curtain_finish(1);
-            canon_gui_disable_front_buffer();
-            /* Wipe BOTH front & idle VRAM to 0 while the boot palette STILL locks
-             * index 0 and all Canon indices to opaque black, so neither M-FILM nor
-             * hidden Canon mode banners can bleed through when palette_canon() runs
-             * (bmp_off() only latches on the next VSync). */
-            if (!plate) clear_both_vram_empty();
-            if (lv && !plate)
+            if (from_boot && lv && !plate && DISPLAY_IS_ON && !ml_shutdown_requested)
             {
-                bmp_off();
-                reveal_bmp = 1;
+                /* Keep palette locked to solid black while clearing VRAM and
+                 * pre-rendering the HUD, then smoothly fade LiveView + HUD in
+                 * together so Canon's native viewfinder never flashes. */
+                palette_black();
+                canon_gui_disable_front_buffer();
+                clear_both_vram_empty();
+                hud_prerender_for_lv();
+                bmp_on();
+                palette_fade_from_black();
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+                icu_unlock_after_ms = get_ms_clock() + 350;
+#endif
             }
-            palette_canon();
-            if (!reveal_bmp && DISPLAY_IS_ON) bmp_on();
+            else
+            {
+                canon_gui_disable_front_buffer();
+                /* Wipe BOTH front & idle VRAM to 0 while the boot palette STILL locks
+                 * index 0 and all Canon indices to opaque black, so neither M-FILM nor
+                 * hidden Canon mode banners can bleed through when palette_canon() runs
+                 * (bmp_off() only latches on the next VSync). */
+                if (!plate) clear_both_vram_empty();
+                if (lv && !plate)
+                {
+                    bmp_off();
+                    reveal_bmp = 1;
+                }
+                palette_canon();
+                if (!reveal_bmp && DISPLAY_IS_ON) bmp_on();
+            }
             canon_held = 1;
             hud_all_stale();
             hud_dirty = 1;
@@ -4622,7 +4586,7 @@ static void startup_task()
     int retracted_since = 0;
     for (int i = 0; i < 500; i++)
     {
-        if (ml_started && shooting_screen())
+        if (ml_started && shooting_screen() && get_ms_clock() >= 2850)
             break;
         if (ml_started && lens_retracted_now())
         {
@@ -5560,7 +5524,7 @@ static void filmroll_task()
             }
         }
 
-        if (canon_menu_allowed || (!ui_running && (CURRENT_GUI_MODE != 0 || (lv && (!display_idle() || lens_retract_icu_detected || filmroll_is_lv_err_dialog())))))
+        if (canon_menu_allowed || (!ui_running && (CURRENT_GUI_MODE != 0 || (lv && (!display_idle() || filmroll_is_lv_err_dialog())))))
             canon_guard_step();
 
         if (!hud_dirty && !hud_fast_dirty && !hud_stale && af_sentinel_check_and_mark())

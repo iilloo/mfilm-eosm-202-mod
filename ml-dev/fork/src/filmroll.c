@@ -48,8 +48,12 @@
 #include <fileprefix.h>
 #include <notify_box.h>
 #include <zebra.h>
+#include <vram.h>
+#include <shoot.h>
 #include <propvalues.h>
 #include <gui-common.h>
+#include <shoot.h>
+#include <focus.h>
 #include <tasks.h>
 #include <mem.h>
 #include <powersave.h>
@@ -98,15 +102,24 @@ static CONFIG_INT("filmroll.scr_flip",  scr_flip,         0);   /* 0 Canon's hin
 static CONFIG_INT("filmroll.expsim",    expsim_set,      -1);   /* LiveView's exposure simulation: 1 on, 0 off, -1 as Canon has it */
 static CONFIG_INT("filmroll.hud_style", hud_style,        0);   /* FOS_HUD_*: classic, minimal, rangefinder, clean */
 static CONFIG_INT("filmroll.hud_batt",  hud_batt,         1);   /* the battery on the HUD */
+static CONFIG_INT("filmroll.hud_batt_pct", hud_batt_pct,  1);   /* approximate battery % text on HUD */
 static CONFIG_INT("filmroll.size",      print_size,       1);   /* FOS_SIZE_*: the darkroom's prints (S, M, L) */
 static CONFIG_INT("filmroll.stamp",     date_stamp,       0);   /* the date in the corner of each print */
 static CONFIG_INT("filmroll.recent",    recent_films,     0);   /* the films loaded last (FS_RECENT) */
-static CONFIG_INT("filmroll.iso_lock",  iso_lock,         0);   /* the film's ISO held while a roll is in (FS_ISO_LOCK) */
+static CONFIG_INT("filmroll.iso_lock",  iso_lock,         0);   /* 0 = Free, 1 = Locked to film, 2 = Auto ISO (FS_ISO_LOCK) */
 static CONFIG_INT("filmroll.fav",       fav_films,        0);   /* the starred films: the first four (FS_FAV) */
 static CONFIG_INT("filmroll.fav_fifth", fav_fifth,        0);   /* and the fifth (FS_FAV2) */
 static CONFIG_INT("filmroll.fade",      page_fade,        1);   /* the short fade between screens */
-static CONFIG_INT("filmroll.canon_off", canon_hidden,     0);   /* the EOS M: Canon's LiveView graphics kept off the HUD (#67) */
+static CONFIG_INT("filmroll.canon_off", canon_hidden,     1);   /* Canon's LiveView graphics always hidden in film mode */
 static CONFIG_INT("filmroll.lang",      lang_set,         0);   /* the language: 0 Auto, a FOS_LANG_ + 1 (FS_LANG) */
+static CONFIG_INT("filmroll.shootmode", shoot_mode_pref,  0);   /* 0 = Av, 1 = M (only Av and M supported) */
+static CONFIG_INT("filmroll.metering",  metering_pref,    0);   /* 0 = Evaluative, 1 = Partial, 2 = Spot, 3 = Center-wtd */
+static CONFIG_INT("filmroll.focus_mode", focus_mode_pref, 0);   /* 0 = AF, 1 = MF, 2 = AF+MF */
+static CONFIG_INT("filmroll.peaking",   peaking_mode,     0);   /* 0 = Off, 1 = MF (incl. AF+MF ring), 2 = Always */
+static CONFIG_INT("filmroll.peak_col",  peaking_color,    0);   /* 0 = Red, 1 = Yellow, 2 = Green, 3 = White */
+static CONFIG_INT("filmroll.peak_sens", peaking_sens,     1);   /* 0 = Low, 1 = Medium, 2 = High */
+static CONFIG_INT("filmroll.peak_width", peaking_width,   1);   /* 0 = Thin (1px), 1 = Med (2x2), 2 = Thick (3x3) */
+static CONFIG_INT("filmroll.af_size",   af_box_size,      2);   /* 0=XS, 1=S, 2=M (default), 3=L, 4=XL */
 
 /* roll state, kept across power cycles */
 static CONFIG_INT("filmroll.loaded",    roll_loaded,      0);
@@ -121,7 +134,8 @@ static CONFIG_INT("filmroll.needwind",  need_wind,        0);
 static char log_path[64];
 
 static volatile int leds_until = 0;     /* keep LEDs lit until this ms clock */
-static volatile int hud_dirty = 1;
+static volatile int hud_dirty = 1;      /* full HUD redraw required */
+static volatile int hud_fast_dirty = 0; /* incremental band-masked HUD update */
 
 #define ROLL_FINISHED (roll_loaded && frames_shot >= roll_exposures)
 #define ROLL_IN_PROGRESS (roll_loaded && frames_shot < roll_exposures)
@@ -136,6 +150,115 @@ static char loaded_at[20];
 static int recent_valid = 0;
 static int last_shot_ms = -100000;      /* when poll_frames last saw a new frame */
 static volatile int last_key_ms = 0;    /* when a button other than the shutter was last pressed (handle_filmroll_keys) */
+
+/* Strict Canon UI lockdown: Canon's native menu is ONLY permitted when explicitly
+ * entered via Settings > Canon menu (FA_CANON_MENU), and automatically re-locks
+ * as soon as the user exits back to LiveView. */
+static volatile int canon_menu_allowed = 0;
+static int canon_menu_opened_ms = 0;
+static int canon_menu_seen = 0;
+static volatile int canon_menu_exiting = 0;
+static volatile int canon_menu_to_prints = 0;
+
+/* Viewfinder single-point AF adjustment (toggled by INFO) & async control queue
+ * executed safely on filmroll_task (never blocking gui_main_task). */
+static volatile int af_adjust_mode = 0;
+static volatile int af_box_x = 360;
+static volatile int af_box_y = 240;
+static volatile int af_box_dirty = 1;       /* push initial centered AF box to Canon once LV is idle */
+static volatile int af_touch_active = 0;    /* 1 while a single finger is down on LiveView */
+static volatile int af_touch_last_ms = 0;
+static volatile int pending_av_steps = 0;
+static volatile int pending_tv_steps = 0;
+static volatile int pending_ev_steps = 0;
+static volatile int pending_iso_steps = 0;
+static volatile int shoot_mode_due = 1;
+static volatile int shoot_mode_urgent = 0;
+static volatile int shoot_mode_fire_ms = 0;
+static volatile int shoot_mode_last_ms = -100000;
+static volatile int metering_due = 0;
+static volatile int focus_mode_due = 0;
+static volatile int iso_mode_due = 0;
+static volatile int mf_ring_until = 0;
+static volatile int qmenu_open = 0;
+static volatile int qmenu_sel = 0;
+static volatile int half_press_ms = 0;
+static volatile int wake_from_sleep = 0;
+static volatile int rec54_ignore_until = 0;
+static volatile int icu_unlock_after_ms = 0;
+static int icu_unlock_last_req_ms = 0;
+
+static const char *const af_size_names[5] = {
+    "AF BOX: XS",
+    "AF BOX: SMALL",
+    "AF BOX: MEDIUM",
+    "AF BOX: LARGE",
+    "AF BOX: XL",
+};
+
+static const uint8_t af_box_w_px[5] = { 56, 74,  94, 118, 148 };
+static const uint8_t af_box_h_px[5] = { 40, 54,  68,  86, 106 };
+
+static void af_box_clamp(int *x, int *y)
+{
+    int sz = COERCE(af_box_size, 0, 4);
+    int hw = af_box_w_px[sz] / 2 + 14;
+    int hh = af_box_h_px[sz] / 2 + 14;
+    int max_x = (roll_loaded && hud_style == FOS_HUD_CLASSIC) ? (FOS_W - 64) : FOS_W;
+    int max_y = (roll_loaded && hud_style == FOS_HUD_CLASSIC) ? (FOS_H - 44) : (FOS_H - 40);
+    *x = COERCE(*x, hw, max_x - hw);
+    *y = COERCE(*y, hh, max_y - hh);
+}
+
+static char hud_banner_msg[64];
+static volatile int hud_banner_until = 0;
+static volatile int hud_banner_seq = 0;
+
+static void hud_set_banner(const char *msg, int duration_ms)
+{
+    if (!msg)
+    {
+        hud_banner_msg[0] = 0;
+        hud_banner_until = 0;
+        hud_banner_seq++;
+        hud_fast_dirty = 1;
+        return;
+    }
+    snprintf(hud_banner_msg, sizeof(hud_banner_msg), "%s", msg);
+    int until = get_ms_clock() + duration_ms;
+    hud_banner_until = until ? until : 1;
+    hud_banner_seq++;
+    hud_fast_dirty = 1;
+}
+
+/* Lock-free RAM ring buffer for zero-latency key-event tracing from gui_main_task,
+ * flushed lazily on filmroll_task only when camera is idle. Traces BOTH LiveView (L/A)
+ * and M-Film UI (U) / Canon menu (C) while collapsing 0x54 (COM_SW_SOMETHING) spam
+ * into a counter so real button codes are never crowded out. */
+#define KEY_TRACE_N 64
+struct key_trace_entry { int16_t param; uint8_t key; uint8_t flags; };
+static volatile struct key_trace_entry key_trace_buf[KEY_TRACE_N];
+static volatile int key_trace_in = 0, key_trace_out = 0, key_trace_total = 0;
+static volatile int key_trace_54 = 0;
+
+static void key_trace_push(int param, int key, int flags)
+{
+#ifdef GMT_GUICMD_PRESS_BUTTON_SOMETHING
+    if (param == GMT_GUICMD_PRESS_BUTTON_SOMETHING)
+    {
+        key_trace_54++;
+        return;
+    }
+#endif
+    if (key_trace_total >= 200) return;
+    int next = (key_trace_in + 1) % KEY_TRACE_N;
+    if (next == key_trace_out) return;
+    key_trace_buf[key_trace_in].param = (int16_t) param;
+    key_trace_buf[key_trace_in].key = (uint8_t) key;
+    key_trace_buf[key_trace_in].flags = (uint8_t) flags;
+    key_trace_in = next;
+    key_trace_total++;
+}
 
 /* ---------------------------------------------------------------- debug log */
 
@@ -182,17 +305,17 @@ static int film_movie_mode()
 #endif
 }
 
+static volatile int lens_retract_icu_detected = 0;
+
 static int shooting_screen()
 {
-    return (lv || !FOS_LV_ONLY) && display_idle() && !film_movie_mode();
+    return (lv || !FOS_LV_ONLY) && display_idle() && !film_movie_mode() &&
+           !lens_retract_icu_detected && !filmroll_is_lv_err_dialog();
 }
 
-/* Canon's screen is held while the HUD or the plate is up (hud_step), so
- * Canon can't draw over it: always on a DSLR. On the EOS M Canon's LiveView
- * graphics show around the HUD as they always did, its focus frame among
- * them, unless Advanced > Hide Canon's graphics is on: its exposure scale
- * kept coming through the HUD (#67). */
-#define HUD_HOLDS (!FOS_LV_ONLY || canon_hidden)
+/* Canon's screen is always held while the HUD or the plate is up (hud_step),
+ * so Canon's native LiveView UI never appears over M-Film's viewfinder. */
+#define HUD_HOLDS 1
 
 /* Cameras with a dial on top and another on the back: on the film shelf the
  * top one changes shelves and the back one goes along the films (#17). The
@@ -357,7 +480,10 @@ static void apply_film(int index)
     lens_set_kelvin(f->kelvin);
     lens_set_wbs_gm(f->wbs_gm);
     lens_set_wbs_ba(f->wbs_ba);
-    lens_set_rawiso(iso_to_raw(f->iso));
+    if (iso_lock == 2)
+        lens_set_rawiso(0);                     /* Auto ISO */
+    else
+        lens_set_rawiso(iso_to_raw(f->iso));
 }
 
 /* Exposure simulation (Viewfinder > Exposure simulation, #66). On, LiveView
@@ -664,7 +790,33 @@ static void poll_frames()
 /* ---------------------------------------------------------------- the film OS host */
 
 static volatile int ui_running = 0;     /* the film OS owns the screen and the buttons */
+static volatile int ui_is_lens_wait = 0;/* 1 while showing M-Film's retracted-lens prompt (keeps Canon GUI mode 0) */
+static volatile int ui_chain_open = -1; /* >=0: seamlessly chain to another FOS_OPEN_* screen under solid black */
+static volatile int ui_lens_wait_start_ms = 0;
 static volatile int ui_abort = 0;
+static volatile int shutdown_cleaned = 0;
+static void fill_both_vram_black(void);
+static void clear_both_vram_empty(void);
+static void hud_prerender_for_lv(void);
+static int peaking_drawn = 0;
+
+static inline uint8_t lens_wait_bg_ix(void)
+{
+    return fos_ix(FC(RAMP_GRAY, 11));
+}
+
+static int lens_retracted_now(void)
+{
+    int gs_ok = (gui_state == GUISTATE_IDLE);
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+    if (filmroll_icu_keys_active && gui_state == 6)
+        gs_ok = 1;
+#endif
+    int blocked = filmroll_is_lv_err_dialog() || !display_idle() || lens_retract_icu_detected;
+    return ml_started && lv && !lv_paused && DISPLAY_IS_ON && CURRENT_GUI_MODE == 0 &&
+           gs_ok && blocked && !film_movie_mode() && job_state_ready_to_take_pic() &&
+           !get_halfshutter_pressed() && !ml_shutdown_requested;
+}
 static volatile int canon_handover = 0; /* the film OS closed with Canon's screen still held, for the HUD or the plate (hud_step) */
 /* the bitmap buffer on the screen as we last drew in it (vram_moved); 0 once
  * Canon has its screen back, when its own flips are none of ours */
@@ -697,13 +849,14 @@ static void keyq_push(int k)
 #define PALETTE_PROBE 200
 static uint32_t palette_probe = 0;
 
-/* a photograph on the screen: its colours in 1..photo_n, at photo_k/256 */
-static int photo_mode = 0, photo_n = 0, photo_k = 256;
+/* a photograph on the screen: its colours in 1..photo_n, at photo_k/256;
+ * ui_fade_k scales the UI palette (0 = black, 256 = full) for Prints-style fades. */
+static int photo_mode = 0, photo_n = 0, photo_k = 256, ui_fade_k = 256;
 static uint8_t photo_pal[FOS_PRINT_COLOURS][3];
 
 static void palette_ours()
 {
-    if (!DISPLAY_IS_ON) return;
+    if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen))) return;
     /* Canon's white tells the opacity and where white sits in luma
      * (its own conversion puts it at 235, not 255) */
     uint32_t white = LCD_Palette[3 * COLOR_WHITE + 2];
@@ -711,11 +864,39 @@ static void palette_ours()
     if ((opaque >> 24) < 2) opaque = 0x03000000;
     int white_y = (white >> 16) & 0xFF;
     if (white_y < 180) white_y = 235;
+    uint8_t bg_ix = ui_is_lens_wait ? lens_wait_bg_ix() : 0;
+    if (ui_is_lens_wait)
+    {
+        uint32_t blk = LCD_Palette[3 * COLOR_BLACK + 2];
+        EngDrvOut(LCD_Palette[0], blk);
+        EngDrvOut(LCD_Palette[0x300], blk);
+    }
     for (int i = 1; i < 255; i++)
     {
+        int si = i;
+        if (ui_is_lens_wait && !photo_mode && bg_ix && bg_ix != COLOR_BLACK)
+        {
+            /* 2-way swap bg_ix <-> COLOR_BLACK (2) so EXTEND LENS background sits
+             * in VRAM as Canon's COLOR_BLACK (0x3F000000): even if Canon reloads
+             * its default palette mid-scanout on power-off, background stays black
+             * instead of flashing bright green! */
+            if (i == COLOR_BLACK) si = bg_ix;
+            else if (i == bg_ix) si = COLOR_BLACK;
+        }
         uint32_t entry;
         if (!photo_mode)
-            entry = opaque | fos_screen_yuv(i, white_y, scr_std, scr_sat, scr_warm, scr_bright);
+        {
+            if (ui_fade_k >= 256)
+                entry = opaque | fos_screen_yuv(si, white_y, scr_std, scr_sat, scr_warm, scr_bright);
+            else
+            {
+                uint32_t c = fos_pal[si];
+                uint32_t rgb = (uint32_t) ((((c >> 16) & 0xFF) * ui_fade_k) >> 8) << 16 |
+                               (uint32_t) ((((c >> 8) & 0xFF) * ui_fade_k) >> 8) << 8 |
+                               (uint32_t) (((c & 0xFF) * ui_fade_k) >> 8);
+                entry = opaque | fos_screen_yuv_rgb(rgb, white_y, scr_std, scr_sat, scr_warm, scr_bright);
+            }
+        }
         else
         {
             const uint8_t *c = i <= photo_n ? photo_pal[i - 1] :
@@ -729,13 +910,158 @@ static void palette_ours()
     }
 }
 
+/* Hardware-lock ALL palette indices 0..254 (including transparent index 0) to
+ * opaque black so GUI mode transitions can NEVER flash garbled colours or LiveView. */
+static void palette_black()
+{
+    uint32_t blk = LCD_Palette[3 * COLOR_BLACK + 2];
+    for (int i = 0; i < 255; i++)
+    {
+        EngDrvOut(LCD_Palette[3 * i], blk);
+        EngDrvOut(LCD_Palette[3 * i + 0x300], blk);
+    }
+}
+
 static void palette_canon()
 {
-    for (int i = 1; i < 255; i++)
+    for (int i = 0; i < 255; i++)
     {
         EngDrvOut(LCD_Palette[3 * i], LCD_Palette[3 * i + 2]);
         EngDrvOut(LCD_Palette[3 * i + 0x300], LCD_Palette[3 * i + 2]);
     }
+}
+
+/* Blend Canon's hardware palette (0..254) smoothly toward 100% opaque pure black
+ * using DIGIC 5's native 6-bit hardware opacity (0x00..0x3F).
+ * p = 0: exact Canon palette (index 0 transparent -> LiveView);
+ * p = 63: 100% opaque pure black (identical to palette_black()). */
+static void palette_blend_black(int p)
+{
+    if (p <= 0)
+    {
+        palette_canon();
+        return;
+    }
+    if (p >= 63)
+    {
+        palette_black();
+        return;
+    }
+    int inv = 63 - p;
+    uint32_t v0 = (uint32_t) p << 24;   /* index 0: pure black Y=0, Cb=0, Cr=0 at opacity p */
+    EngDrvOut(LCD_Palette[0], v0);
+    EngDrvOut(LCD_Palette[0x300], v0);
+    for (int i = 1; i < 255; i++)
+    {
+        uint32_t c = LCD_Palette[3 * i + 2];
+        int a0 = (int) ((c >> 24) & 0x3F);
+        int y0 = (int) ((c >> 16) & 0xFF);
+        int cb0 = (int) (int8_t) ((c >> 8) & 0xFF);
+        int cr0 = (int) (int8_t) (c & 0xFF);
+        int a = a0 + ((63 - a0) * p) / 63;
+        int y = (y0 * inv) / 63;
+        int cb = (cb0 * inv) / 63;
+        int cr = (cr0 * inv) / 63;
+        uint32_t v = ((uint32_t) a << 24) | ((uint32_t) y << 16) |
+                     ((uint32_t) (uint8_t) cb << 8) | (uint32_t) (uint8_t) cr;
+        EngDrvOut(LCD_Palette[3 * i], v);
+        EngDrvOut(LCD_Palette[3 * i + 0x300], v);
+    }
+}
+
+static void delay_us_20bit(uint32_t us)
+{
+    uint32_t t0 = GET_DIGIC_TIMER();
+    while (((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < us)
+    {
+        for (int i = 0; i < 32; i++) asm volatile("nop");
+    }
+}
+
+/* Smooth 21-step (~75 ms, ~4.7%/step) microsecond-paced hardware-alpha fade from
+ * LiveView + HUD to opaque black. Sub-frame micro-steps keep the luminance delta
+ * across any mid-scanout LCD line below visual threshold (eliminating the
+ * top/bottom split on DIGIC 5's single-buffered LCD_Palette). */
+static void palette_fade_to_black(void)
+{
+    for (int p = 3; p <= 63; p += 3)
+    {
+        if (!DISPLAY_IS_ON || ml_shutdown_requested) return;
+        palette_blend_black(p);
+        if (p < 63)
+            delay_us_20bit(3500u);
+    }
+}
+
+/* Ensure HUD key palette indices remain 100% opaque (0x3F) in hardware and
+ * index 0 remains fully transparent (0x00000000). On EOS M 2.0.2, Canon's
+ * LiveView / PROP_GUI_STATE=6 transitions can reload translucent (<0x3F)
+ * hardware palette entries, making the AF box appear semi-transparent. */
+static void hud_palette_ensure_opaque(int log_drift)
+{
+    static const uint8_t key_ix[6] = {
+        COLOR_WHITE, COLOR_BLACK, COLOR_GREEN2, COLOR_RED, COLOR_DARK_RED, COLOR_YELLOW
+    };
+    static int drift_logs = 0;
+    if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned) return;
+    int drifted = 0;
+    int drift_idx = -1;
+    uint32_t drift_hw = 0;
+    uint32_t hw0 = shamem_read(LCD_Palette[0]);
+    if (hw0 != 0)
+    {
+        drifted = 1;
+        drift_idx = 0;
+        drift_hw = hw0;
+    }
+    for (int k = 0; k < 6 && !drifted; k++)
+    {
+        int idx = key_ix[k];
+        uint32_t hw = shamem_read(LCD_Palette[3 * idx]);
+        if ((hw & 0x3F000000u) != 0x3F000000u)
+        {
+            drifted = 1;
+            drift_idx = idx;
+            drift_hw = hw;
+        }
+    }
+    if (!drifted) return;
+    EngDrvOut(LCD_Palette[0], 0);
+    EngDrvOut(LCD_Palette[0x300], 0);
+    for (int k = 0; k < 6; k++)
+    {
+        int idx = key_ix[k];
+        uint32_t v = (LCD_Palette[3 * idx + 2] & 0x00FFFFFFu) | 0x3F000000u;
+        EngDrvOut(LCD_Palette[3 * idx], v);
+        EngDrvOut(LCD_Palette[3 * idx + 0x300], v);
+    }
+    for (int g = COLOR_GRAY(0); g <= COLOR_GRAY(100); g++)
+    {
+        uint32_t v = (LCD_Palette[3 * g + 2] & 0x00FFFFFFu) | 0x3F000000u;
+        EngDrvOut(LCD_Palette[3 * g], v);
+        EngDrvOut(LCD_Palette[3 * g + 0x300], v);
+    }
+    if (log_drift && !get_halfshutter_pressed() && lv_focus_status != 3 && drift_logs++ < 8)
+        dbg("hud: pal drifted idx=%d hw=%08x -> restored opaque", drift_idx, (unsigned int) drift_hw);
+}
+
+/* Smooth 21-step (~75 ms, ~4.7%/step) microsecond-paced hardware-alpha fade from
+ * opaque black to LiveView + pre-rendered HUD simultaneously (exact reverse of
+ * palette_fade_to_black()), eliminating the bare-LV-without-HUD gap on UI exit. */
+static void palette_fade_from_black(void)
+{
+    for (int p = 60; p >= 3; p -= 3)
+    {
+        if (!DISPLAY_IS_ON || ml_shutdown_requested)
+        {
+            palette_canon();
+            return;
+        }
+        palette_blend_black(p);
+        delay_us_20bit(3500u);
+    }
+    palette_canon();
+    hud_palette_ensure_opaque(0);
 }
 
 /* Canon letting go of the hold on its screen (WINSYS_BMP_DIRTY_BIT_NEG):
@@ -780,67 +1106,430 @@ static int hold_again(const char *who)
  * (fos_port_abort). So where it is still off after that wait, it is waited
  * for too, as ML does after asking for Canon's menu (enter_menu_mode): before
  * the hold, so Canon has put its own screen up, and for 1 s at most. */
-static void film_ui_open()
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+/* EOS M 2.0.2 ICU (sub-CPU) steals REAR WHEEL (Av/Tv), RIGHT (Flash), and LEFT (MF -> 0x50!)
+ * whenever PROP_GUI_STATE == 0 (GUISTATE_IDLE), forwarding only 0x54 (COM_SW_SOMETHING).
+ * Sending PROP_GUI_STATE = 6 ("LV Set") unlocks raw 0x02/0x03, 0x26/0x27, 0x28/0x29 from the ICU,
+ * while handle_other_events() swallows type=1 param=8 so Canon's main CPU stays in LiveViewApp.
+ * On half-shutter press (0x50), we immediately restore PROP_GUI_STATE = 0 for native AF/capture. */
+static void eosm_icu_keys_release(int swallow_zero, int now)
 {
+    int was_active = filmroll_icu_keys_active;
+    /* Set swallow window BEFORE clearing filmroll_icu_keys_active so no race window
+     * can let Canon's GUI_ChangeMode(0) (0x803 + 0x10000020) kill LiveViewApp. */
+    if (swallow_zero)
+        filmroll_icu_swallow_0_until = now + 800;
+    else
+        filmroll_icu_swallow_0_until = 0;
+    filmroll_icu_keys_active = 0;
+    if (was_active || gui_state == 6)
+    {
+        uint32_t st0 = 0;
+        prop_request_change(PROP_GUI_STATE, &st0, sizeof(st0));
+    }
+}
+
+static int eosm_icu_want(int now)
+{
+    /* Wait until the boot loading curtain has handed off to the HUD before
+     * switching PROP_GUI_STATE 0 -> 6, otherwise Canon wipes the BMP buffer
+     * mid-loading screen and causes a 1-frame blink on READY. */
+    return (filmroll_boot_curtain_done && lv && (display_idle() || gui_state == 6) && !ui_running &&
+            !lens_retract_icu_detected && !filmroll_is_lv_err_dialog() && !canon_menu_allowed && !wake_from_sleep &&
+            !ml_shutdown_requested && DISPLAY_IS_ON && CURRENT_GUI_MODE == 0 &&
+            !get_halfshutter_pressed() && job_state_ready_to_take_pic() &&
+            !is_movie_mode() && now >= icu_unlock_after_ms && (now - last_shot_ms > 1500));
+}
+
+static void eosm_icu_keys_step(void)
+{
+    static int icu_reject_streak = 0;
+    static int icu_last_try_ms = 0;
+    static int gs6_stable_since = 0;
+    int now = get_ms_clock();
+    int want = eosm_icu_want(now);
+    if (want)
+    {
+        if (gui_state == 6)
+        {
+            /* When a collapsible lens is retracted with display_idle()==1, Canon
+             * transiently reports gui_state==6 for ~200-350 ms before bouncing it
+             * back to 0. Only clear the rejection streak after 800 ms uninterrupted. */
+            if (!gs6_stable_since) gs6_stable_since = now ? now : 1;
+            else if (now - gs6_stable_since >= 800) icu_reject_streak = 0;
+        }
+        else
+        {
+            gs6_stable_since = 0;
+            if (!filmroll_icu_keys_active || gui_state == GUISTATE_IDLE)
+            {
+                if (now - icu_unlock_last_req_ms >= 200)
+                {
+                    static int logged = 0;
+                    if (filmroll_icu_keys_active && icu_last_try_ms && (now - icu_last_try_ms <= 2200))
+                        icu_reject_streak++;
+                    else
+                        icu_reject_streak = 0;
+                    icu_last_try_ms = now;
+                    if (icu_reject_streak >= 2)
+                    {
+                        icu_reject_streak = 0;
+                        lens_retract_icu_detected = 1;
+                        dbg("icu: PROP_GUI_STATE 0->6 rejected repeatedly (lens ex=%d ap=%d/%d fl=%d '%s'), opening lens prompt",
+                            lens_info.lens_exists, lens_info.raw_aperture, lens_info.raw_aperture_min,
+                            lens_info.focal_len, lens_info.name);
+                        eosm_icu_keys_release(1, now);
+                        return;
+                    }
+                    filmroll_icu_keys_active = 1;
+                    filmroll_icu_swallow_0_until = 0;
+                    icu_unlock_last_req_ms = now;
+                    uint32_t st6 = 6;
+                    prop_request_change(PROP_GUI_STATE, &st6, sizeof(st6));
+                    if (logged++ < 6)
+                        dbg("icu: raw keys unlocked (PROP_GUI_STATE 0 -> 6, gs=%d)", gui_state);
+                }
+            }
+        }
+    }
+    else
+    {
+        icu_reject_streak = 0;
+        gs6_stable_since = 0;
+        if (filmroll_icu_keys_active)
+        {
+            /* Never arm the type=1 param=0 swallow window once LiveView or LCD
+             * turns off (power-off / sensor-cleaning transition!). */
+            eosm_icu_keys_release(!ml_shutdown_requested && lv && DISPLAY_IS_ON, now);
+        }
+    }
+}
+#endif
+
+static void boot_curtain_finish(int brief_ready)
+{
+    if (!filmroll_boot_curtain_done)
+    {
+        filmroll_boot_stage = 5;
+        if (brief_ready && DISPLAY_IS_ON)
+            msleep(70);                     /* let 100% READY be visible cleanly */
+        filmroll_boot_curtain_done = 1;
+    }
+    for (int i = 0; i < 10 && !filmroll_boot_curtain_stopped; i++)
+        msleep(10);
+}
+
+static void film_ui_open(int chained)
+{
+    int from_boot = !filmroll_boot_curtain_done;
+    boot_curtain_finish(0);
     NotifyBoxHide();
-    if (lv) bmp_off();
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+    /* Release our LV ICU key-unlock BEFORE blacking out the screen. For
+     * lens-wait we stay in Canon GUI mode 0, so release non-blockingly and
+     * keep the swallow window armed so async PROP_GUI_STATE 6 -> 0 cannot
+     * kill LiveViewApp. */
+    if (filmroll_icu_keys_active || gui_state == 6)
+    {
+        eosm_icu_keys_release(1, get_ms_clock());
+        if (!ui_is_lens_wait)
+        {
+            for (int i = 0; i < 10 && gui_state == 6; i++)
+                msleep(5);
+            msleep(20);
+            filmroll_icu_swallow_0_until = 0;
+        }
+    }
+#endif
+    if (ui_is_lens_wait)
+    {
+        filmroll_lv_stop_seen = 0;
+        /* Keep Canon GUI mode at 0 so Canon's hidden collapsible-lens dialog
+         * continues monitoring the barrel switch and immediately flips
+         * display_idle() 0 -> 1 once extended. Smoothly hardware-alpha fade
+         * LiveView -> black (zero top/bottom scanout split), then fill VRAM
+         * and keep palette_black() locked before fos_ui_run's fade-in. */
+        if (DISPLAY_IS_ON)
+        {
+            canon_gui_disable_front_buffer();
+            if (!from_boot && !chained && lv)
+            {
+                bmp_on();
+                palette_fade_to_black();
+            }
+            else
+            {
+                palette_black();
+            }
+            fill_both_vram_black();
+            CancelDateTimer();
+            bmp_on();
+            palette_black();
+        }
+        ui_lens_wait_start_ms = get_ms_clock();
+        ui_last_mode_poke = ui_lens_wait_start_ms;
+        idle_wakeup_reset_counters(-10);
+        dbg("film os: open (lens wait, gui=%d real=%x idle=%x chained=%d)",
+            CURRENT_GUI_MODE,
+            (unsigned int) (uintptr_t) bmp_vram_real(),
+            (unsigned int) (uintptr_t) bmp_vram_idle(),
+            chained);
+        return;
+    }
+    /* Smoothly hardware-alpha fade LiveView -> opaque black BEFORE SetGUIRequestMode
+     * so LiveView -> UI transitions are completely tear-free and visually unified. */
+    if (DISPLAY_IS_ON)
+    {
+        canon_gui_disable_front_buffer();
+        if (!from_boot && !chained && lv)
+        {
+            bmp_on();
+            palette_fade_to_black();
+        }
+        else
+        {
+            palette_black();
+        }
+        BMP_LOCK( bmp_fill(COLOR_BLACK, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); )
+        if (!from_boot && lv) bmp_on();
+        palette_black();
+    }
     int on_before = DISPLAY_IS_ON, waited = 0;
     SetGUIRequestMode(GUIMODE_ML_MENU);
-    int t0 = get_ms_clock(), landed = 0;
-    for (int i = 0; i < 30; i++)
+    int t0 = get_ms_clock();
+    for (int i = 0; i < 125; i++)
     {
-        msleep(10);
-        if (CURRENT_GUI_MODE == GUIMODE_ML_MENU) { landed = 1; break; }
+        if (CURRENT_GUI_MODE == GUIMODE_ML_MENU) break;
+        if (DISPLAY_IS_ON) palette_black();
+        msleep(2);
     }
-    msleep(landed ? 50 : 0);                    /* and a moment for its screen to settle */
     if (!DISPLAY_IS_ON)
     {
+        fake_simple_button(MLEV_TURN_ON_DISPLAY);
         int t1 = get_ms_clock();                /* by the clock: a sleep may take longer than asked */
         while (!DISPLAY_IS_ON && get_ms_clock() - t1 < 1000 &&
                !ui_abort && !ml_shutdown_requested && !get_halfshutter_pressed())
             msleep(10);
         waited = get_ms_clock() - t1;
-        msleep(DISPLAY_IS_ON ? 50 : 0);
+        msleep(DISPLAY_IS_ON ? 20 : 0);
     }
     int on = DISPLAY_IS_ON;
     canon_gui_disable_front_buffer();
     CancelDateTimer();
-    clrscr();
-    bmp_on();
+    /* Fill opaque black (not transparent clrscr!) so fos_ui_run's fade-in starts
+     * cleanly from black with zero flash of LiveView underneath. */
+    if (on)
+    {
+        BMP_LOCK( bmp_fill(COLOR_BLACK, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT); )
+        bmp_on();
+    }
     ui_last_mode_poke = get_ms_clock();
     dbg("film os: open; Canon GUI mode %d (asked %d) after %d ms, hold %s; display %s before, %s at the hold (waited %d ms)",
         CURRENT_GUI_MODE, GUIMODE_ML_MENU, ui_last_mode_poke - t0, hold_given_up ? "given up" : "taken",
         on_before ? "on" : "off", on ? "on" : "off", waited);
+    dbg("state[ui]: gui=%d gs=%d uilock=%x recgate=%x mode=%d iso=%d/%d lock=%d afsys=%d",
+        CURRENT_GUI_MODE, gui_state, icu_uilock,
+#ifdef CONFIG_EOSM
+        (unsigned int) (*(volatile uint32_t *) 0x3df5c),
+#else
+        0u,
+#endif
+        shooting_mode, lens_info.raw_iso, lens_info.iso, iso_lock, lv_af_system);
 }
 
-static void film_ui_close()
+static void fill_both_vram_black(void)
 {
-    /* a page left at once (the shutter button, a Canon dialog) is still on
-     * the screen: off it before Canon's palette comes back, or it shows in
-     * Canon's colours while the GUI mode changes (#19). In LiveView bmp_off
-     * hides it. */
-    if (!lv) clrscr();
-    palette_canon();
-    if (lv) bmp_off();
-    SetGUIRequestMode(0);
-    msleep(100);
-    /* back to the HUD or the plate: Canon's screen stays held, so it doesn't
-     * show between ours (#19, #64). hud_step gives it back if ours doesn't
-     * come; Canon's menu (AFTER_CANON_MENU) gets it now. */
-    canon_handover = 0;
-    if (HUD_HOLDS && hud_enabled && roll_loaded && DISPLAY_IS_ON && !film_movie_mode() && !(ui_after & AFTER_CANON_MENU))
+    uint8_t *real = bmp_vram_real();
+    uint8_t *idle = bmp_vram_idle();
+    BMP_LOCK(
+        bmp_fill(COLOR_BLACK, BMP_W_MINUS, BMP_H_MINUS, BMP_TOTAL_WIDTH, BMP_TOTAL_HEIGHT);
+        if (idle && idle != real)
+        {
+            for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y++)
+                memset(idle + BMP_W_MINUS + y * BMPPITCH, COLOR_BLACK, BMP_TOTAL_WIDTH);
+        }
+    )
+}
+
+static void clear_both_vram_empty(void)
+{
+    clrscr();
+    uint8_t *real = bmp_vram_real();
+    uint8_t *idle = bmp_vram_idle();
+    if (idle && idle != real)
     {
-        canon_gui_disable_front_buffer();
-        clrscr();
-        canon_handover = 1;
-        if (lv) bmp_on();
-        return;
+        BMP_LOCK(
+            for (int y = BMP_H_MINUS; y < BMP_H_PLUS; y++)
+                memset(idle + BMP_W_MINUS + y * BMPPITCH, 0, BMP_TOTAL_WIDTH);
+        )
     }
+}
+
+static volatile int shot_bmp_hidden = 0; /* BMP overlay hidden during post-shot return to LV */
+
+/* Deterministic, idempotent power-off cleanup: called synchronously from
+ * filmos_deinit() (PROP_TERMINATE_SHUT_REQ) AND after filmroll_task() exits
+ * TASK_LOOP, so Canon's front buffer and ICU PROP_GUI_STATE=6 are ALWAYS
+ * released immediately even when ml_shutdown_requested fires during msleep().
+ * Uses RAM/MMIO only (never SD card I/O) so it is safe from PropMgr context. */
+static void filmroll_shutdown_cleanup(void)
+{
+    if (shutdown_cleaned) return;
+    shutdown_cleaned = 1;
+    lens_retract_icu_detected = 0;
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+    eosm_icu_keys_release(0, get_ms_clock());
+#endif
+    shot_bmp_hidden = 0;
+    if (ui_running || canon_gui_front_buffer_disabled())
+    {
+        /* Fill both VRAMs with opaque COLOR_BLACK (2) BEFORE restoring Canon's
+         * palette so neither green gradient pixels nor frozen LiveView behind
+         * Canon's Sensor Cleaning dialog can show on power-off. */
+        fill_both_vram_black();
+        if (ui_running)
+            palette_canon();
+        canon_gui_enable_front_buffer(0);
+    }
+}
+
+/* Returns 1 if the collapsible lens is still retracted after returning to
+ * Canon GUI mode 0 and ui_task should chain directly back into FOS_OPEN_LENS
+ * under solid hardware black (never flashing Canon's native lens dialog). */
+static int film_ui_close()
+{
+    if (ml_shutdown_requested)
+    {
+        /* Power-off from M-Film UI: fill BOTH buffers black BEFORE restoring Canon
+         * palette so M-Film UI indices never flash garbled colours, then release
+         * front buffer (0 = no stale LV redraw) so Canon's sensor-cleaning UI shows. */
+        filmroll_shutdown_cleanup();
+        canon_handover = 0;
+        return 0;
+    }
+    if (ui_after & AFTER_CANON_MENU)
+    {
+        /* Entering Canon's native menu: do NOT transition through mode 0 (LiveView)!
+         * Keep hardware palette 0..254 locked opaque black; ui_task switches directly
+         * GUIMODE_ML_MENU -> GUIMODE_MENU so LiveView never flashes. */
+        palette_black();
+        canon_gui_disable_front_buffer();
+        fill_both_vram_black();
+        if (DISPLAY_IS_ON) bmp_on();
+        canon_handover = 0;
+        return 0;
+    }
+    if (ui_is_lens_wait)
+    {
+        canon_handover = 0;
+        if (!ml_shutdown_requested && !filmroll_lv_stop_seen && lv && DISPLAY_IS_ON)
+        {
+            /* Clear both VRAMs and pre-render the M-Film HUD under solid opaque
+             * black, then fade LiveView + HUD in together on the exact same frame. */
+            palette_black();
+            canon_gui_disable_front_buffer();
+            clear_both_vram_empty();
+            hud_prerender_for_lv();
+            bmp_on();
+            palette_fade_from_black();
+            if (HUD_HOLDS && DISPLAY_IS_ON && !ml_shutdown_requested)
+            {
+                canon_gui_disable_front_buffer();
+                canon_handover = 1;
+                bmp_on();
+                return 0;
+            }
+            vram_shown = 0;
+            canon_gui_enable_front_buffer(0);
+            if (!ml_shutdown_requested && DISPLAY_IS_ON)
+                bmp_on();
+            return 0;
+        }
+        /* Power-off / display-off path: fill both VRAMs with opaque COLOR_BLACK (2)
+         * BEFORE restoring Canon's palette so Canon's Sensor Cleaning screen draws
+         * on solid pure black (no green flash and no frozen LiveView behind it). */
+        lens_retract_icu_detected = 0;
+        fill_both_vram_black();
+        palette_canon();
+        vram_shown = 0;
+        canon_gui_enable_front_buffer(0);
+        if (!ml_shutdown_requested && !shutdown_cleaned && DISPLAY_IS_ON)
+            bmp_on();
+        return 0;
+    }
+    /* Keep hardware palette locked opaque black while switching back to mode 0
+     * so if the collapsible lens is still retracted, Canon's native dialog
+     * never flashes before we chain straight back into FOS_OPEN_LENS. */
+    if (DISPLAY_IS_ON)
+    {
+        palette_black();
+        canon_gui_disable_front_buffer();
+        fill_both_vram_black();
+    }
+    if (CURRENT_GUI_MODE != 0)
+        SetGUIRequestMode(0);
+    for (int i = 0; i < 125 && CURRENT_GUI_MODE != 0; i++)
+    {
+        if (DISPLAY_IS_ON) palette_black();
+        msleep(2);
+    }
+    for (int i = 0; i < 10; i++)
+    {
+        if (DISPLAY_IS_ON) palette_black();
+        msleep(2);
+    }
+    if (lv && !DISPLAY_IS_ON && !ml_shutdown_requested)
+    {
+        fake_simple_button(MLEV_TURN_ON_DISPLAY);
+        for (int i = 0; i < 15 && !DISPLAY_IS_ON; i++)
+            msleep(10);
+    }
+    if (lens_retracted_now())
+    {
+        if (DISPLAY_IS_ON)
+        {
+            palette_black();
+            canon_gui_disable_front_buffer();
+            fill_both_vram_black();
+            bmp_on();
+            palette_black();
+        }
+        canon_handover = 0;
+        return 1;
+    }
+    canon_handover = 0;
+    if (!ml_shutdown_requested && lv && DISPLAY_IS_ON)
+    {
+        /* Clear both VRAMs and pre-render the M-Film HUD under solid opaque
+         * black, then fade LiveView + HUD in together on the exact same frame. */
+        palette_black();
+        canon_gui_disable_front_buffer();
+        clear_both_vram_empty();
+        hud_prerender_for_lv();
+        bmp_on();
+        palette_fade_from_black();
+        if (HUD_HOLDS && DISPLAY_IS_ON && !ml_shutdown_requested)
+        {
+            canon_gui_disable_front_buffer();
+            canon_handover = 1;
+            bmp_on();
+            return 0;
+        }
+        vram_shown = 0;
+        canon_gui_enable_front_buffer(0);
+        redraw();
+        if (DISPLAY_IS_ON) bmp_on();
+        return 0;
+    }
+    if (lv) bmp_off();
+    clrscr();
+    palette_canon();
     vram_shown = 0;
     canon_gui_enable_front_buffer(0);
     clrscr();
     redraw();
-    if (lv) bmp_on();
+    if (DISPLAY_IS_ON) bmp_on();
+    return 0;
 }
 
 static void screen_dim(int on);
@@ -851,20 +1540,82 @@ static struct fos_stat stat_all;
 
 static void ui_task(int open)
 {
-    keyq_in = keyq_out = 0;
-    ui_abort = 0;
-    ui_after = 0;
-    ui_left_for = 0;
-    film_ui_open();
-    DBG_STATE("film os: open");
-    memset(&stat_all, 0, sizeof(stat_all));
+    int chained = 0;
+    int ran = 0, on = 0, gui = 0;
+    const char *why = "by itself";
+    for (;;)
+    {
+        keyq_in = keyq_out = 0;
+        ui_abort = 0;
+        ui_after = 0;
+        ui_left_for = 0;
+        ui_chain_open = -1;
+        film_ui_open(chained);
+        DBG_STATE("film os: open");
+        memset(&stat_all, 0, sizeof(stat_all));
 
-    int t0 = get_ms_clock();
-    fos_ui_run(open);
-    int ran = get_ms_clock() - t0, on = DISPLAY_IS_ON, gui = CURRENT_GUI_MODE;
-    const char *why = ui_left_for ? ui_left_for : "by itself";
+        int t0 = get_ms_clock();
+        fos_ui_run(open);
+        ran = get_ms_clock() - t0;
+        on = DISPLAY_IS_ON;
+        gui = CURRENT_GUI_MODE;
+        why = ui_left_for ? ui_left_for : "by itself";
 
-    film_ui_close();
+        /* Seamless handoff from EXTEND LENS -> Home/Prints/Shelf under solid black */
+        if (ui_is_lens_wait && ui_chain_open >= 0 && !ml_shutdown_requested && DISPLAY_IS_ON)
+        {
+            int next = ui_chain_open;
+            ui_chain_open = -1;
+            palette_black();
+            canon_gui_disable_front_buffer();
+            fill_both_vram_black();
+            ui_is_lens_wait = 0;
+            open = next;
+            chained = 1;
+            dbg("film os: lens wait -> open %d", open);
+            continue;
+        }
+
+        int reenter_lens = film_ui_close();
+        if (reenter_lens && !ml_shutdown_requested && DISPLAY_IS_ON)
+        {
+            if (ui_after & AFTER_APPLY)
+            {
+                apply_film(roll_film);
+                expsim_due = 1;
+                beep();
+                ui_after &= ~AFTER_APPLY;
+            }
+            if (dev_busy)
+            {
+                dev_busy = 0;
+                powersave_permit();
+            }
+            screen_dim(0);
+            ui_is_lens_wait = 1;
+            open = FOS_OPEN_LENS;
+            chained = 1;
+            dbg("film os: lens still retracted -> returning to lens prompt");
+            continue;
+        }
+        break;
+    }
+    if (ui_after & AFTER_CANON_MENU)
+    {
+        /* Set canon_menu_allowed BEFORE clearing ui_running so filmroll_task
+         * cannot race in during dbg() SD writes and kick GUIMODE_ML_MENU -> 0! */
+        canon_menu_allowed = 1;
+        canon_menu_seen = 0;
+        canon_menu_exiting = 0;
+        canon_menu_to_prints = 0;
+        canon_menu_opened_ms = get_ms_clock();
+        palette_black();
+    }
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+    icu_unlock_after_ms = get_ms_clock() + 120;
+#endif
+    ui_chain_open = -1;
+    ui_is_lens_wait = 0;
     ui_running = 0;
     hud_dirty = 1;
     dbg("film os: left after %d ms: %s; display %s, Canon GUI mode %d", ran, why, on ? "on" : "off", gui);
@@ -900,7 +1651,45 @@ static void ui_task(int open)
     }
     screen_dim(0);
     if (ui_after & AFTER_CANON_MENU)
-        fake_simple_button(BGMT_MENU);
+    {
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+        eosm_icu_keys_release(0, get_ms_clock());
+#endif
+        canon_menu_allowed = 1;
+        canon_menu_seen = 0;
+        canon_menu_exiting = 0;
+        canon_menu_to_prints = 0;
+        canon_menu_opened_ms = get_ms_clock();
+        dbg("canon menu: opened via Settings (direct GUIMODE_MENU transition)");
+        palette_black();
+        /* Transition DIRECTLY GUIMODE_ML_MENU -> GUIMODE_MENU without visiting mode 0 (LV),
+         * re-asserting palette_black() every 2 ms so Canon cannot overwrite palette mid-switch. */
+        SetGUIRequestMode(GUIMODE_MENU);
+        for (int i = 0; i < 100 && CURRENT_GUI_MODE != GUIMODE_MENU && !ml_shutdown_requested; i++)
+        {
+            palette_black();
+            msleep(2);
+        }
+        if (CURRENT_GUI_MODE != GUIMODE_MENU && !ml_shutdown_requested)
+        {
+            fake_simple_button(BGMT_MENU);
+            for (int i = 0; i < 150 && CURRENT_GUI_MODE != GUIMODE_MENU && !ml_shutdown_requested; i++)
+            {
+                palette_black();
+                msleep(2);
+            }
+        }
+        vram_shown = 0;
+        canon_gui_enable_front_buffer(1);
+        redraw();
+        for (int i = 0; i < 40 && !ml_shutdown_requested; i++)
+        {
+            palette_black();
+            msleep(2);
+        }
+        palette_canon();
+        if (DISPLAY_IS_ON) bmp_on();
+    }
 }
 
 static void open_ui(int screen)
@@ -912,6 +1701,7 @@ static void open_ui(int screen)
         NotifyBox(5000, "Film OS: ML/DATA/" FOS_FONT_FILE " is missing");
         return;
     }
+    ui_is_lens_wait = (screen == FOS_OPEN_LENS) ? 1 : 0;
     ui_running = 1;
     /* the same priority as ML's own menu redraw: Canon's tasks still come
      * first, and the film OS rests between frames */
@@ -945,24 +1735,76 @@ static int rest_due(int ms, int now)
 void fos_port_sleep(int ms)
 {
     if (rest_due(ms, get_ms_clock())) msleep(ms);
+    if (ml_shutdown_requested || shutdown_cleaned || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
+        return;
     int now = get_ms_clock();
 
     /* the Canon dialog under us times out unless poked (CONFIG_MENU_TIMEOUT_FIX) */
-    if (lv && now - ui_last_mode_poke > 2000)
+    if (!ui_is_lens_wait && lv && now - ui_last_mode_poke > 2000)
     {
         SetGUIRequestMode(GUIMODE_ML_MENU);
         ui_last_mode_poke = now;
     }
-    /* other code (ML's powersave, clear overlays) may put Canon's palette
-     * back: check one entry every frame, rewrite all of them now and then */
+    /* Keep Canon's retracted-lens dialog from auto-sleeping LV/LCD after ~5.5 s
+     * when no button is pressed (capped at 60 s so the camera can still sleep
+     * if forgotten in a bag), and keep awake while developing. */
     static int last_wake = 0;
-    if (dev_busy && now - last_wake > 5000)
+    int want_wake = dev_busy || (ui_is_lens_wait && (now - ui_lens_wait_start_ms < 60000));
+    if (want_wake && now - last_wake > (ui_is_lens_wait ? 1800 : 5000))
     {
         idle_wakeup_reset_counters(-10);
         last_wake = now;
     }
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+    /* When EXTEND LENS was entered via ICU PROP_GUI_STATE rejection fallback
+     * (display_idle()==1 on cold boot), probe PROP_GUI_STATE=6 every 1100 ms.
+     * While retracted, Canon bounces gui_state 6 -> 0 in ~200-350 ms; require
+     * 800 ms uninterrupted gui_state==6 before declaring the lens extended.
+     * NEVER clear lens_retract_icu_detected on transient display_idle()==0 flickers. */
+    if (ui_is_lens_wait && lens_retract_icu_detected)
+    {
+        static int probe_session = 0;
+        static int last_icu_probe = 0;
+        static int gs6_since = 0;
+        if (probe_session != ui_lens_wait_start_ms)
+        {
+            probe_session = ui_lens_wait_start_ms;
+            last_icu_probe = 0;
+            gs6_since = 0;
+        }
+        if (!display_idle() || filmroll_is_lv_err_dialog())
+        {
+            gs6_since = 0;
+        }
+        else if (gui_state == 6)
+        {
+            if (!gs6_since) gs6_since = now ? now : 1;
+            else if (now - gs6_since >= 800)
+            {
+                lens_retract_icu_detected = 0;
+                gs6_since = 0;
+                dbg("lens wait: ICU probe accepted (gs=6 stable 800ms), lens extended");
+            }
+        }
+        else
+        {
+            gs6_since = 0;
+            if (now - ui_lens_wait_start_ms >= 600 && (!last_icu_probe || now - last_icu_probe >= 1100))
+            {
+                uint32_t st6 = 6;
+                filmroll_icu_keys_active = 1;
+                filmroll_icu_swallow_0_until = 0;
+                prop_request_change(PROP_GUI_STATE, &st6, sizeof(st6));
+                last_icu_probe = now ? now : 1;
+            }
+        }
+    }
+#endif
     uint32_t probe = shamem_read(LCD_Palette[3 * PALETTE_PROBE]);
-    if ((probe && probe != palette_probe) || now - ui_last_palette > 1000)
+    uint32_t probe0 = ui_is_lens_wait ? shamem_read(LCD_Palette[0]) : 0;
+    if ((probe && probe != palette_probe) ||
+        (probe0 && probe0 != LCD_Palette[3 * COLOR_BLACK + 2]) ||
+        now - ui_last_palette > (ui_is_lens_wait ? 250 : 1000))
     {
         palette_ours();
         ui_last_palette = now;
@@ -985,6 +1827,14 @@ int fos_port_key()
 
 int fos_port_abort()
 {
+    if (ui_is_lens_wait)
+    {
+        ui_left_for = ml_shutdown_requested ? "power off" :
+                      filmroll_lv_stop_seen ? "LV stop" :
+                      !lv ? "left LV" :
+                      !DISPLAY_IS_ON ? "display off" : 0;
+        return ui_left_for != 0;
+    }
     ui_left_for = ui_abort ? "shutter or REC button" : ml_shutdown_requested ? "power off" :
                   get_halfshutter_pressed() ? "half-press" : !DISPLAY_IS_ON ? "display off" : 0;
     if (ui_left_for)
@@ -1130,20 +1980,86 @@ static void ui_overdrawn_check(int at_once)
 
 void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
 {
+    if (ml_shutdown_requested || shutdown_cleaned || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
+        return;
     uint8_t *vram = bmp_vram_real();
     if (!vram || !DISPLAY_IS_ON)
         return;
     y0 = COERCE(y0, 0, FOS_H);
     y1 = COERCE(y1, y0, FOS_H);
+    /* In lens-wait mode we stay in Canon GUI mode 0 without SetGUIRequestMode;
+     * mirror into idle VRAM too so the prompt is always visible regardless of
+     * which double-buffer Canon's DispDev is scanning out at boot. Swap the
+     * background index with Canon's COLOR_BLACK (2) using a 32-bit word fast-path
+     * (4 pixels/iter for solid background) so power-off palette reload can never
+     * flash green while keeping EXTEND LENS animation at 27-30 fps. */
+    uint8_t *idle = ui_is_lens_wait ? bmp_vram_idle() : 0;
+    if (idle == vram) idle = 0;
+    uint8_t bg_ix = ui_is_lens_wait ? lens_wait_bg_ix() : 0;
+    int swap_bg = (ui_is_lens_wait && bg_ix && bg_ix != COLOR_BLACK);
+    uint32_t bg4 = (uint32_t) bg_ix * 0x01010101u;
+    uint32_t blk4 = (uint32_t) COLOR_BLACK * 0x01010101u;
+    uint8_t line[FOS_W] __attribute__((aligned(4)));
     for (int y = y0; y < y1; y++)
     {
-        memcpy(vram + y * BMPPITCH, rows + (y - y0) * pitch, FOS_W);
-        shown_sum[y] = row_sum(vram + y * BMPPITCH);
+        if (ml_shutdown_requested || shutdown_cleaned || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
+            return;
+        const uint8_t *src = rows + (y - y0) * pitch;
+        uint8_t *dst = vram + y * BMPPITCH;
+        if (swap_bg)
+        {
+            if (((uintptr_t) src & 3) == 0)
+            {
+                const uint32_t *sw = (const uint32_t *) src;
+                uint32_t *lw = (uint32_t *) line;
+                for (int i = 0; i < FOS_W / 4; i++)
+                {
+                    uint32_t w = sw[i];
+                    if (w == bg4)
+                        lw[i] = blk4;
+                    else if (w == blk4)
+                        lw[i] = bg4;
+                    else
+                    {
+                        uint32_t o = 0;
+                        for (int s = 0; s < 32; s += 8)
+                        {
+                            uint32_t b = (w >> s) & 0xFFu;
+                            if (b == bg_ix) b = COLOR_BLACK;
+                            else if (b == COLOR_BLACK) b = bg_ix;
+                            o |= b << s;
+                        }
+                        lw[i] = o;
+                    }
+                }
+            }
+            else
+            {
+                for (int x = 0; x < FOS_W; x++)
+                {
+                    uint8_t p = src[x];
+                    line[x] = (p == bg_ix) ? COLOR_BLACK : (p == COLOR_BLACK) ? bg_ix : p;
+                }
+            }
+            memcpy(dst, line, FOS_W);
+            if (idle)
+                memcpy(idle + y * BMPPITCH, line, FOS_W);
+            shown_sum[y] = row_sum(line);
+        }
+        else
+        {
+            memcpy(dst, src, FOS_W);
+            if (idle)
+                memcpy(idle + y * BMPPITCH, src, FOS_W);
+            shown_sum[y] = row_sum(src);
+        }
     }
 }
 
 void fos_port_palette()
 {
+    if (ml_shutdown_requested || shutdown_cleaned || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
+        return;
     /* once: Canon's own entries, to check the colour conversion against */
     static int logged = 0;
     if (!logged && debug_log)
@@ -1157,12 +2073,25 @@ void fos_port_palette()
             LCD_Palette[3 * 12 + 2], LCD_Palette[3 * 13 + 2], LCD_Palette[3 * 14 + 2], LCD_Palette[3 * 15 + 2]);
     }
     photo_mode = 0;
+    ui_fade_k = 256;
+    palette_ours();
+    ui_last_palette = get_ms_clock();
+}
+
+void fos_port_fade(int k)
+{
+    if (ml_shutdown_requested || shutdown_cleaned || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
+        return;
+    photo_mode = 0;
+    ui_fade_k = COERCE(k, 0, 256);
     palette_ours();
     ui_last_palette = get_ms_clock();
 }
 
 void fos_port_photo(const uint8_t (*pal)[3], int n, int k)
 {
+    if (ml_shutdown_requested || shutdown_cleaned || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
+        return;
     photo_n = COERCE(n, 0, FOS_PRINT_COLOURS);
     memcpy(photo_pal, pal, photo_n * 3);
     photo_k = COERCE(k, 0, 256);
@@ -1687,6 +2616,7 @@ static int *setting_var(int s)
         case FS_EXPSIM:     return &expsim_set;
         case FS_HUD_STYLE:  return &hud_style;
         case FS_HUD_BATT:   return &hud_batt;
+        case FS_HUD_BATT_PCT: return &hud_batt_pct;
         case FS_SIZE:       return &print_size;
         case FS_STAMP:      return &date_stamp;
         case FS_RECENT:     return &recent_films;
@@ -1696,6 +2626,13 @@ static int *setting_var(int s)
         case FS_FADE:       return &page_fade;
         case FS_CANON_OFF:  return &canon_hidden;
         case FS_LANG:       return &lang_set;
+        case FS_SHOOT_MODE: return &shoot_mode_pref;
+        case FS_METERING:   return &metering_pref;
+        case FS_FOCUS_MODE: return &focus_mode_pref;
+        case FS_PEAKING:    return &peaking_mode;
+        case FS_PEAK_COLOR: return &peaking_color;
+        case FS_PEAK_SENS:  return &peaking_sens;
+        case FS_PEAK_WIDTH: return &peaking_width;
     }
     return 0;
 }
@@ -1733,24 +2670,54 @@ int fos_port_get(int s)
     if (s == FS_EXPSIM) return expsim_get();
     if (s == FS_FLASH) return flash_get();
     if (s == FS_CAM_LANG) return cam_lang();
+#ifdef CONFIG_EOSM
+    if (s == FS_NO_LENS) return GetCFnData(0, 7) ? 1 : 0;
+#else
+    if (s == FS_NO_LENS) return -1;
+#endif
 #ifndef CONFIG_PROP_REQUEST_CHANGE
     if (s == FS_ISO_LOCK) return -1;                    /* the 1300D: Magic Lantern can't set the ISO */
+    if (s == FS_SHOOT_MODE) return -1;
+    if (s == FS_METERING) return -1;
+    if (s == FS_FOCUS_MODE) return -1;
 #endif
+    if (s == FS_HUD) return 1;                          /* viewfinder is always enabled */
     if (s == FS_WIND) return wind_mode ? 1 : 0;
+    if (s == FS_ISO_LOCK) return COERCE(iso_lock, 0, 2);
     if (s == FS_HUD_STYLE) return COERCE(hud_style, 0, FOS_HUD_STYLES - 1);
     if (s == FS_SIZE) return COERCE(print_size, 0, FOS_SIZES - 1);
-    if (s == FS_CANON_OFF && !FOS_LV_ONLY) return -1;   /* a DSLR always holds Canon's screen under ours */
+    if (s == FS_CANON_OFF) return -1;                   /* Canon's graphics are always hidden */
+    if (s == FS_SHOOT_MODE) return COERCE(shoot_mode_pref, 0, 1);
+    if (s == FS_METERING) return COERCE(metering_pref, 0, 3);
+    if (s == FS_FOCUS_MODE) return COERCE(focus_mode_pref, 0, 2);
+    if (s == FS_PEAKING) return COERCE(peaking_mode, 0, 2);
+    if (s == FS_PEAK_COLOR) return COERCE(peaking_color, 0, 3);
+    if (s == FS_PEAK_SENS) return COERCE(peaking_sens, 0, 2);
+    if (s == FS_PEAK_WIDTH) return COERCE(peaking_width, 0, 2);
     return v ? *v : 0;
 }
 
 void fos_port_set(int s, int value)
 {
+    if (s == FS_HUD) { hud_enabled = 1; hud_dirty = 1; return; }
+#ifdef CONFIG_EOSM
+    if (s == FS_NO_LENS)
+    {
+        SetCFnData(0, 7, value ? 1 : 0);
+        dbg("cfn: release shutter w/o lens (C.Fn-7) -> %d", value ? 1 : 0);
+        return;
+    }
+#endif
     int *v = setting_var(s);
     if (v) *v = value;
     hud_dirty = 1;
     if (s == FS_SCR_FLIP) flip_step(1);
     if (s == FS_EXPSIM) expsim_due = 1;
     if (s == FS_FLASH) flash_due = value ? 1 : 0;
+    if (s == FS_SHOOT_MODE) { shoot_mode_due = 1; shoot_mode_urgent = 1; }
+    if (s == FS_METERING) metering_due = 1;
+    if (s == FS_FOCUS_MODE) focus_mode_due = 1;
+    if (s == FS_ISO_LOCK) iso_mode_due = 1;
     /* screen colour: the whole film OS changes at once */
     if (s == FS_SCR_STD || s == FS_SCR_SAT || s == FS_SCR_WARM || s == FS_SCR_BRIGHT)
     {
@@ -1859,6 +2826,11 @@ const char *fos_port_lens_name()
     return lens_info.name[0] ? lens_info.name : "Lens";
 }
 
+int fos_port_lens_ready()
+{
+    return shooting_screen();
+}
+
 /* M-Film's version (VERSION at the top of the repository; build_fork.sh writes fos_version.h) */
 #if defined(__has_include)
 #if __has_include("fos_version.h")
@@ -1896,7 +2868,78 @@ int fos_port_battery(int *exact)
         return pct;
     }
 #endif
-    return bars == 0 ? 5 : bars == 1 ? 30 : 100;
+    return bars <= 0 ? 5 : bars == 1 ? 30 : 100;
+}
+
+/* Low-battery (bars == 0) 60s warning countdown + safe config save (non-destructive) */
+static int low_batt_since = 0;
+static int low_batt_deadline = 0;
+static int low_batt_last_sec = -1;
+static int low_batt_expired = 0;
+static int low_batt_warn_ms = 0;
+
+static void low_batt_step(int now)
+{
+    if (!ml_started || ml_shutdown_requested)
+        return;
+    if (battery_level_bars <= 0)
+    {
+        if (!low_batt_expired)
+        {
+            if (!low_batt_since) low_batt_since = now ? now : 1;
+            if (!low_batt_deadline && (now - low_batt_since >= 2000))
+            {
+                low_batt_deadline = now + 60000;
+                low_batt_last_sec = -1;
+                dbg("battery: bars=0 sustained 2s -> saving config & arming 60s low-batt warning");
+                config_save();
+            }
+        }
+        if (low_batt_deadline)
+        {
+            int rem_ms = low_batt_deadline - now;
+            if (rem_ms <= 0)
+            {
+                low_batt_expired = 1;
+                low_batt_deadline = 0;
+                low_batt_warn_ms = now;
+                dbg("battery: 60s low-batt countdown expired (bars=%d) -> saving config & permitting powersave", battery_level_bars);
+                config_save();
+                powersave_permit();
+                hud_set_banner("LOW BATTERY - PLEASE POWER OFF NOW", 2500);
+                hud_fast_dirty = 1;
+                return;
+            }
+            int rem_s = (rem_ms + 999) / 1000;
+            if (rem_s != low_batt_last_sec)
+            {
+                low_batt_last_sec = rem_s;
+                char bmsg[48];
+                snprintf(bmsg, sizeof(bmsg), "LOW BATTERY - POWER OFF IN %ds", rem_s);
+                hud_set_banner(bmsg, 2000);
+                hud_fast_dirty = 1;
+            }
+        }
+        else if (low_batt_expired && (now - low_batt_warn_ms >= 1500))
+        {
+            low_batt_warn_ms = now;
+            hud_set_banner("LOW BATTERY - PLEASE POWER OFF NOW", 2500);
+            hud_fast_dirty = 1;
+        }
+    }
+    else
+    {
+        if (low_batt_deadline || low_batt_expired)
+        {
+            dbg("battery: recovered bars=%d -> low-batt warning cleared", battery_level_bars);
+            hud_set_banner(0, 0);
+        }
+        low_batt_since = 0;
+        low_batt_deadline = 0;
+        low_batt_last_sec = -1;
+        low_batt_expired = 0;
+        low_batt_warn_ms = 0;
+    }
 }
 
 
@@ -1921,14 +2964,15 @@ static volatile int hud_showing = 0;    /* HUD drawn on the LiveView screen */
 
 static int hud_visible()
 {
-    return hud_enabled && roll_loaded && lv && display_idle() && !film_movie_mode() && !ui_running;
+    if (canon_menu_allowed || ui_running || wake_from_sleep) return 0;
+    return lv && (display_idle() || (qmenu_open && !lv_paused && CURRENT_GUI_MODE == 0)) && !RECORDING;
 }
 
 /* a DSLR shooting through the viewfinder: the back screen shows Canon's
  * settings display, and the top plate (fos_hud_plate) goes over it */
 static int plate_visible()
 {
-    return !FOS_LV_ONLY && hud_enabled && roll_loaded && !lv && display_is_on() && display_idle()
+    return !FOS_LV_ONLY && !canon_menu_allowed && hud_enabled && roll_loaded && !lv && display_is_on() && display_idle()
         && !film_movie_mode() && !ui_running;
 }
 
@@ -1949,6 +2993,8 @@ static void hud_palette_init()
     hud_pal.white = COLOR_WHITE;
     hud_pal.red = COLOR_RED;
     hud_pal.dark_red = COLOR_DARK_RED;
+    hud_pal.green = COLOR_GREEN2;
+    hud_pal.yellow = COLOR_YELLOW;
     for (int i = 0; i <= 100; i++)
         hud_pal.gray[i] = COLOR_GRAY(i);
 }
@@ -1971,17 +3017,10 @@ static void shutter_led(char *buf, int size)
 
 static int hud_stale = 0;               /* some rows are stale, nothing else changed: copy just those */
 
-#if !FOS_LV_ONLY
-/* On a DSLR the HUD and the plate are put together off-screen, a band of
- * rows at a time, and only the rows that differ from what is on the screen
- * go to it. Drawn straight onto the screen, each redraw showed for a moment
- * what it starts with: the plate's black, then its digits, the HUD's strip
- * without its scale. The plate was redrawn so every 400 ms for its blink,
- * and on each of Canon's overdraws: the meter and the settings flickering
- * to black and back (#44, #64). Rows Canon drew over, or that were wiped,
- * are stale: they go to the screen whatever their sum. The EOS M draws its
- * HUD straight onto the screen as before: its boot memory is short
- * (MEMORY.md), and no flicker has been reported there. */
+/* Off-screen band rendering (48 rows at a time, ~34 KB from malloc):
+ * enabled on EOS M as well (filmos.mo runs in post-boot memory), giving
+ * flicker-free AF box movement, clean banner/style switches, and instant
+ * overdraw recovery without ghost pixels. */
 #define BAND 48                         /* rows at a time: 34 KB, from malloc the first time */
 static uint8_t *band;
 static uint32_t *put_sum;               /* each row as we last put it on the screen, all its pixels (in band's block) */
@@ -2006,47 +3045,14 @@ static uint32_t span_sum(const uint8_t *row, const int *x, int n)
     return a ^ (b << 16) ^ (b >> 16);
 }
 
-/* What Canon drew on LiveView while it had let go of its screen, wiped
- * around the HUD: its own parts stay as they are and go back from band
- * (all stale). clrscr() would show LiveView without the HUD until then,
- * and on the 50D that came ten times a second: in LiveView with Canon's
- * display not the clean one, ML's own kill-flicker gives Canon its screen
- * back every 100 ms (powersave.c), and hud_step takes it again. */
-static void hud_wipe_around()
-{
-    uint8_t *vram = bmp_vram();
-    if (!vram) return;
-    if (!band) { clrscr(); return; }        /* drawn straight onto the screen anyway */
-    for (int y = 0; y < FOS_H; y++)
-    {
-        int x[4], n = fos_hud_spans(COERCE(hud_style, 0, FOS_HUD_STYLES - 1), y, x), at = 0;
-        uint8_t *row = vram + y * BMPPITCH;
-        for (int i = 0; i < n; i += 2)
-        {
-            if (x[i] > at) memset(row + at, hud_pal.clear, x[i] - at);
-            at = x[i + 1];
-        }
-        if (at < FOS_W) memset(row + at, hud_pal.clear, FOS_W - at);
-    }
-}
-#else
-static void hud_all_stale() {}
-static void hud_wipe_around() { clrscr(); }     /* drawn straight onto the screen: all of it again (hud_dirty) */
-#endif
-
 /* The HUD (plate 0) or the plate onto the screen: the rows that changed and
  * the stale ones, or every row (all). only_stale: nothing on it changed, so
  * only the bands with stale rows need putting together. Returns how many
  * rows it copied, -1 if it drew straight onto the screen (no memory). */
-static int hud_put(const struct fos_hud *h, int plate, int all, int only_stale)
+static int hud_put(const struct fos_hud *h, int plate, int all, int only_stale, uint32_t band_mask)
 {
     uint8_t *vram = bmp_vram();
     if (!vram) return 0;
-#if FOS_LV_ONLY
-    (void) plate; (void) all; (void) only_stale;
-    fos_hud_draw(vram, BMPPITCH, h, &hud_pal);
-    return -1;
-#else
     static int no_band = 0;
     if (!band && !no_band)
     {
@@ -2065,35 +3071,48 @@ static int hud_put(const struct fos_hud *h, int plate, int all, int only_stale)
     }
     if (!band)
     {
+#if !FOS_LV_ONLY
         if (plate) fos_hud_plate(vram, BMPPITCH, h, &hud_pal);
-        else fos_hud_draw(vram, BMPPITCH, h, &hud_pal);
+        else
+#else
+        (void) plate;
+#endif
+        {
+            clrscr();
+            fos_hud_draw(vram, BMPPITCH, h, &hud_pal);
+        }
         return -1;
     }
 
-    if (vram_moved(vram)) hud_all_stale();
+    if (vram_moved(vram)) { hud_all_stale(); band_mask = 0x3FFu; }
     int copied = 0;
-    for (int y0 = 0; y0 < FOS_H; y0 += BAND)
+    for (int y0 = 0, b = 0; y0 < FOS_H; y0 += BAND, b++)
     {
         int n = MIN(BAND, FOS_H - y0);
-        if (only_stale && !all)
+        if (!all)
         {
-            int any = 0;
-            for (int y = y0; y < y0 + n; y += 8) any |= stale[y >> 3];
-            if (!any) continue;
+            int has_stale = 0;
+            for (int y = y0; y < y0 + n; y += 8) has_stale |= stale[y >> 3];
+            if (only_stale && !has_stale) continue;
+            if (!has_stale && !(band_mask & (1u << b))) continue;
         }
         memset(band, hud_pal.clear, n * FOS_W);
+#if !FOS_LV_ONLY
         if (plate) fos_hud_plate_rows(band, FOS_W, y0, n, h, &hud_pal);
-        else fos_hud_draw_rows(band, FOS_W, y0, n, h, &hud_pal);
+        else
+#endif
+            fos_hud_draw_rows(band, FOS_W, y0, n, h, &hud_pal);
         for (int y = y0; y < y0 + n; y++)
         {
-            int x[4] = { 0, FOS_W }, nx = plate ? 2 : fos_hud_spans(h->style, y, x);
+            /* Because Canon's front buffer is held, the whole 720px overlay row is ours:
+             * copying full changed rows atomically erases old AF box / banner positions. */
+            int x[4] = { 0, FOS_W }, nx = 2;
             const uint8_t *src = band + (y - y0) * FOS_W;
             uint32_t sum = span_sum(src, x, nx);
             uint8_t bit = 1 << (y & 7);
             if (!all && !(stale[y >> 3] & bit) && sum == put_sum[y]) continue;
             uint8_t *dst = vram + y * BMPPITCH;
-            for (int i = 0; i < nx; i += 2)
-                memcpy(dst + x[i], src + x[i], x[i + 1] - x[i]);
+            memcpy(dst, src, FOS_W);
             put_sum[y] = sum;
             stale[y >> 3] &= ~bit;
             if (plate) shown_sum[y] = row_sum(dst);     /* for the check, as it reads back */
@@ -2101,7 +3120,6 @@ static int hud_put(const struct fos_hud *h, int plate, int all, int only_stale)
         }
     }
     return copied;
-#endif
 }
 
 #if !FOS_LV_ONLY
@@ -2134,8 +3152,48 @@ static int plate_overdrawn()
 }
 #endif
 
-static void hud_draw(int lit, int blink, int plate, int all, int only_stale)
+static int hud_shoot_mode_code()
 {
+    if (film_movie_mode()) return -1;
+    if ((shoot_mode_due || qmenu_open) && (shooting_mode == SHOOTMODE_AV || shooting_mode == SHOOTMODE_M))
+        return shoot_mode_pref ? 1 : 0;
+    if (shooting_mode == SHOOTMODE_AV) return 0;
+    if (shooting_mode == SHOOTMODE_M) return 1;
+    return -1;
+}
+
+/* Check AF result & FOCUS_CONFIRMATION BEFORE lv_focus_status == 3:
+ * Canon fires PROP_LV_AF_RESULT (0 = locked) immediately upon lock/beep, while
+ * lv_focus_status can linger at 3 for 1-2 LiveView frames. Checking result first
+ * lets the AF box turn green simultaneously with the focus-lock beep. */
+static int hud_af_state_now(int now)
+{
+    if (is_manual_focus() || focus_mode_pref == 1) return 0;
+    int half = get_halfshutter_pressed();
+    if (half)
+    {
+        if (filmroll_lv_af_result == 0)
+            return 2;
+        if (filmroll_lv_af_result > 0 && (now - filmroll_lv_af_result_ms) < 6000)
+            return 3;
+        if (FOCUS_CONFIRMATION)
+            return 2;
+        if (lv_focus_status == 3)
+            return 1;
+        return 0;
+    }
+    /* Shutter released: snap green lock straight back to idle white immediately;
+     * briefly retain red AF-failure flash (350 ms) so user notices a miss. */
+    if (filmroll_lv_af_result > 0 && (now - filmroll_lv_af_result_ms) < 350)
+        return 3;
+    if (lv_focus_status == 3)
+        return 1;
+    return 0;
+}
+
+static void hud_draw(int lit, int blink, int plate, int all, int only_stale, uint32_t band_mask)
+{
+    int now = get_ms_clock();
     struct fos_hud h;
     memset(&h, 0, sizeof(h));
     h.lit = lit;
@@ -2156,15 +3214,60 @@ static void hud_draw(int lit, int blink, int plate, int all, int only_stale)
     h.focus_screen = focus_screen;
     h.film = fos_films[COERCE(roll_film, 0, fos_nfilms - 1)].name;
     h.iso = fos_films[COERCE(roll_film, 0, fos_nfilms - 1)].box_iso;
+    h.cam_iso = lens_info.raw_iso ? lens_info.iso : 0;
+    h.cam_iso_auto = lens_info.iso_auto;
+    h.iso_locked = (iso_lock == 1) ? 1 : 0;
+    h.shoot_mode = hud_shoot_mode_code();
+    h.ae_ev8 = (int) (int8_t) lens_info.ae;
+    h.af_show = 1;
+    {
+        int ax = af_box_x, ay = af_box_y;
+        af_box_clamp(&ax, &ay);
+        h.af_x = ax;
+        h.af_y = ay;
+    }
+    h.af_size = COERCE(af_box_size, 0, 4);
+    h.af_adjust = af_adjust_mode ? 1 : 0;
+    h.af_state = hud_af_state_now(now);
+    h.no_roll = !roll_loaded;
+    if (hud_banner_until && now - hud_banner_until < 0 && hud_banner_msg[0])
+        h.banner = hud_banner_msg;
+    else if (h.shoot_mode < 0 && !af_adjust_mode)
+        h.banner = "SWITCH TOP DIAL TO PHOTO MODE (Av / M ONLY)";
     h.style = COERCE(hud_style, 0, FOS_HUD_STYLES - 1);
-    h.flash = get_ms_clock() - leds_until < 0;
+    h.flash = now - leds_until < 0;
     h.batt = hud_batt ? fos_port_battery(&h.batt_exact) : -1;
-    int put = hud_put(&h, plate, all, only_stale);
+    h.batt_pct = hud_batt_pct ? 1 : 0;
+    h.qmenu = qmenu_open ? 1 : 0;
+    h.qmenu_sel = COERCE(qmenu_sel, 0, 6);
+    h.metering = COERCE(metering_pref, 0, 3);
+    h.iso_mode = COERCE(iso_lock, 0, 2);
+    h.focus_mode = COERCE(focus_mode_pref, 0, 2);
+    h.expsim = expsim_get() > 0 ? 1 : 0;
+    int put = hud_put(&h, plate, all, only_stale, band_mask);
 #if !FOS_LV_ONLY
     if (put < 0 && plate) plate_sums();
 #else
     (void) put;
 #endif
+}
+
+static void hud_prerender_for_lv(void)
+{
+    int now = get_ms_clock();
+    int lit = !leds_on_half || get_halfshutter_pressed() || now < leds_until;
+    int blink = (now / 400) % 2;
+    hud_all_stale();
+    hud_draw(lit, blink, 0, 1, 0, 0x3FFu);
+    uint8_t *real = bmp_vram_real();
+    uint8_t *idle = bmp_vram_idle();
+    if (real && idle && idle != real)
+    {
+        BMP_LOCK(
+            for (int y = 0; y < FOS_H; y++)
+                memcpy(idle + y * BMPPITCH, real + y * BMPPITCH, FOS_W);
+        )
+    }
 }
 
 static void hud_clear()
@@ -2175,10 +3278,70 @@ static void hud_clear()
     hud_all_stale();
 }
 
+static uint32_t band_mask_for_y(int y0, int y1)
+{
+    y0 = COERCE(y0, 0, FOS_H - 1);
+    y1 = COERCE(y1, y0, FOS_H - 1);
+    uint32_t m = 0;
+    for (int b = y0 / BAND; b <= y1 / BAND; b++)
+        m |= 1u << b;
+    return m;
+}
+
+struct af_sentinel { int x, y; uint8_t val; };
+static struct af_sentinel af_sent[8];
+static int af_sent_valid = 0, af_sent_y0 = 0, af_sent_y1 = 0;
+
+static void af_sentinel_capture(const uint8_t *vram, int afx, int afy, int afsz)
+{
+    if (!vram || !stale) { af_sent_valid = 0; return; }
+    int bw = af_box_w_px[afsz], bh = af_box_h_px[afsz];
+    int x0 = COERCE(afx - bw / 2, 0, FOS_W - 1);
+    int y0 = COERCE(afy - bh / 2, 0, FOS_H - 1);
+    int x1 = COERCE(afx - bw / 2 + bw - 1, 0, FOS_W - 1);
+    int y1 = COERCE(afy - bh / 2 + bh - 1, 0, FOS_H - 1);
+    int cx = COERCE(afx, 0, FOS_W - 1);
+    int cy = COERCE(afy, 0, FOS_H - 1);
+    const int pts[8][2] = {
+        { x0, y0 }, { x1, y0 }, { x0, y1 }, { x1, y1 },
+        { cx, cy }, { cx, y0 }, { cx, y1 }, { x0, cy },
+    };
+    for (int i = 0; i < 8; i++)
+    {
+        af_sent[i].x = pts[i][0];
+        af_sent[i].y = pts[i][1];
+        af_sent[i].val = vram[pts[i][1] * BMPPITCH + pts[i][0]];
+    }
+    af_sent_y0 = COERCE(y0 - 16, 0, FOS_H - 1);
+    af_sent_y1 = COERCE(y1 + 16, af_sent_y0, FOS_H - 1);
+    af_sent_valid = 1;
+}
+
+static int af_sentinel_check_and_mark(void)
+{
+    if (!af_sent_valid || !hud_showing || ui_running || canon_menu_allowed ||
+        shot_bmp_hidden || peaking_drawn || !stale)
+        return 0;
+    uint8_t *vram = bmp_vram();
+    if (!vram) return 0;
+    for (int i = 0; i < 8; i++)
+    {
+        if (vram[af_sent[i].y * BMPPITCH + af_sent[i].x] != af_sent[i].val)
+        {
+            for (int y = af_sent_y0; y <= af_sent_y1; y++)
+                stale[y >> 3] |= 1 << (y & 7);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* one HUD refresh; called from the main loop */
 static void hud_step()
 {
-    static int last_sig = -1;
+    static int sig_valid = 0;
+    static int last_sig_meter = 0, last_sig_bar = 0, last_sig_af = 0, last_sig_banner = 0, last_sig_layout = 0, last_sig_qmenu = 0;
+    static int prev_af_y0 = 0, prev_af_y1 = FOS_H - 1;
     static int last_all = 0;
     static int drawn = 0;
     static int was_visible = -1;
@@ -2192,6 +3355,7 @@ static void hud_step()
             visible, plate, hud_enabled, roll_loaded, lv, film_movie_mode(), ui_running);
         was_visible = visible * 2 + plate;
         hud_all_stale();                    /* someone else's screen was there */
+        sig_valid = 0;
     }
     hud_showing = visible;
 
@@ -2210,34 +3374,103 @@ static void hud_step()
      * picture of the frame, over ours (#17). The film OS's pages take the
      * screen at once, and so does anything that isn't a blink. */
     static int canon_held = 0, gone_since = 0;
+    static int shot_visible_since = 0, shot_reheld = 0;
     if (canon_handover && !ui_running)      /* once the film OS has gone, or the hold would be dropped below */
     {
         canon_handover = 0;
         canon_held = 1;
         dbg("hud: Canon's screen still held from the film OS");
     }
+    int reveal_bmp = 0;
     if (visible && HUD_HOLDS)
     {
         gone_since = 0;
         if (!canon_held)
         {
+            shot_bmp_hidden = 0;
+            shot_visible_since = 0;
+            shot_reheld = 0;
+            if (!filmroll_boot_curtain_done)
+                boot_curtain_finish(1);
             canon_gui_disable_front_buffer();
-            if (!plate) clrscr();           /* the plate covers all of it */
+            /* Wipe BOTH front & idle VRAM to 0 while the boot palette STILL locks
+             * index 0 and all Canon indices to opaque black, so neither M-FILM nor
+             * hidden Canon mode banners can bleed through when palette_canon() runs
+             * (bmp_off() only latches on the next VSync). */
+            if (!plate) clear_both_vram_empty();
+            if (lv && !plate)
+            {
+                bmp_off();
+                reveal_bmp = 1;
+            }
+            palette_canon();
+            if (!reveal_bmp && DISPLAY_IS_ON) bmp_on();
             canon_held = 1;
             hud_all_stale();
             hud_dirty = 1;
-            dbg("hud: Canon's screen held");
+            dbg("hud: Canon's screen held (boot wipes=%d @%d)", filmroll_boot_wipes, filmroll_boot_wipe_ms);
+            dbg("state[lv]: gui=%d gs=%d uilock=%x recgate=%x mode=%d iso=%d/%d lock=%d afsys=%d",
+                CURRENT_GUI_MODE, gui_state, icu_uilock,
+#ifdef CONFIG_EOSM
+                (unsigned int) (*(volatile uint32_t *) 0x3df5c),
+#else
+                0u,
+#endif
+                shooting_mode, lens_info.raw_iso, lens_info.iso, iso_lock, lv_af_system);
+        }
+        else if (shot_bmp_hidden)
+        {
+            /* Returning to LiveView after a photo: Canon re-enables its front buffer
+             * and flips its BMP buffer ~70 ms after LiveView resumes. Keep the BMP
+             * overlay hidden (YUV LiveView is already visible) until Canon's flip
+             * lands or 180 ms elapses, then wipe & paint our HUD off-screen before
+             * turning BMP back on so Canon's native LiveView UI never flashes. */
+            int s_now = get_ms_clock();
+            if (!shot_visible_since)
+                shot_visible_since = s_now ? s_now : 1;
+            if (!canon_gui_front_buffer_disabled())
+            {
+                hold_again("hud");
+                shot_reheld = 1;
+            }
+            if (DISPLAY_IS_ON && (shot_reheld || (s_now - shot_visible_since >= 180)))
+            {
+                if (lv && !plate)
+                {
+                    bmp_off();
+                    reveal_bmp = 1;
+                }
+                if (!canon_gui_front_buffer_disabled())
+                    hold_again("hud");
+                if (!plate) clrscr();
+                if (!reveal_bmp && DISPLAY_IS_ON) bmp_on();
+                hud_all_stale();
+                hud_stale = 1;
+                hud_dirty = 1;
+                shot_bmp_hidden = 0;
+                shot_visible_since = 0;
+                shot_reheld = 0;
+            }
+            else
+            {
+                bmp_off();
+                return;
+            }
         }
         else if (!canon_gui_front_buffer_disabled() && hold_again("hud"))
         {
             /* Canon let go of the hold by itself, and would draw over ours
-             * from now on (#64): taken again, and all of ours put back. On a
-             * camera that never keeps it (#73) the overdraw check alone puts
-             * back what Canon draws, as on 0.1.5. */
-            if (!plate) hud_wipe_around();
+             * from now on (#64): hide BMP off-screen, wipe cleanly, and put
+             * all of ours back before turning BMP back on. */
+            if (lv && !plate)
+            {
+                bmp_off();
+                reveal_bmp = 1;
+            }
+            if (!plate) clrscr();
             hud_all_stale();
             hud_stale = 1;
-            hud_dirty |= FOS_LV_ONLY;       /* drawn straight onto the screen there */
+            hud_dirty = 1;
         }
     }
     else if (canon_held)
@@ -2246,31 +3479,90 @@ static void hud_step()
         if (!gone_since)
         {
             gone_since = now ? now : 1;
-            if (!visible) dbg("hud: ours gone, Canon's screen still held (lv %d idle %d on %d gui %d job %d half %d)",
-                lv, display_idle(), DISPLAY_IS_ON, CURRENT_GUI_MODE, lens_info.job_state, get_halfshutter_pressed());
+            if (!visible) dbg("hud: ours gone, Canon's screen still held (lv %d idle %d on %d gui %d gs %d job %d half %d)",
+                lv, display_idle(), DISPLAY_IS_ON, CURRENT_GUI_MODE, gui_state, lens_info.job_state, get_halfshutter_pressed());
         }
-        /* and while a frame is being taken and saved (job_state), or just was:
-         * the screen comes back to ours by itself, so Canon's needn't show for
-         * the second or so in between (#17) */
-        int saving = lens_info.job_state != 0;
-        int shooting = saving || get_halfshutter_pressed() || now - last_shot_ms < 2500;
-        /* a button (Q, MENU, INFO, the dial...) pressed as ours went, or since: that's
-         * Canon's screen being asked for, not a blink, so it gets it at once */
-        int asked = last_key_ms && last_key_ms - gone_since > -200;
-        /* however long that takes: a slow card kept the 6D saving for more than
-         * the 4 s this waited at most, and Canon's screen showed until it was
-         * done (#17). 20 s at most, should the camera never say it has finished. */
-        int longest = saving ? 20000 : 4000;
-        int unasked = visible && !HUD_HOLDS;        /* the EOS M's setting turned off */
-        if (ui_running || asked || unasked || (now - gone_since > 700 && !shooting) || now - gone_since > longest)
+        /* On power-off, clear our HUD to solid black and release Canon's front
+         * buffer without forcing a stale LV redraw (0) so Canon's native LiveView
+         * icons don't flash while Canon's automatic sensor-cleaning UI still draws. */
+        if (ml_shutdown_requested)
         {
-            dbg("hud: Canon's screen given back after %d ms%s", now - gone_since,
-                ui_running ? " (to the film OS)" : asked ? " (a button)" : unasked ? " (not hidden any more)" :
-                now - gone_since > longest ? " (waited long enough)" : "");
+            shot_visible_since = 0;
+            shot_reheld = 0;
+            filmroll_shutdown_cleanup();
             canon_held = 0;
             gone_since = 0;
-            if (!ui_running) { vram_shown = 0; canon_gui_enable_front_buffer(1); }
-            if (unasked) hud_dirty = 1;
+        }
+        else if (ui_running || canon_menu_allowed)
+        {
+            int was_hidden = shot_bmp_hidden;
+            shot_bmp_hidden = 0;
+            shot_visible_since = 0;
+            shot_reheld = 0;
+            dbg("hud: Canon's screen given back after %d ms%s", now - gone_since,
+                ui_running ? " (to the film OS)" : " (Canon menu)");
+            canon_held = 0;
+            gone_since = 0;
+            if (!ui_running)
+            {
+                vram_shown = 0;
+                canon_gui_enable_front_buffer(1);
+                if (was_hidden && DISPLAY_IS_ON) bmp_on();
+            }
+        }
+        else if (!lv && (now - gone_since >= 150) && !get_halfshutter_pressed() &&
+                 job_state_ready_to_take_pic() && (now - last_shot_ms > 2500))
+        {
+            /* LiveView genuinely stopped (power-off / sensor-cleaning): release
+             * front buffer immediately (0 = no stale LV redraw) instead of holding
+             * for 2500 ms so Canon's sensor-cleaning UI is never blocked. */
+            int was_hidden = shot_bmp_hidden;
+            shot_bmp_hidden = 0;
+            shot_visible_since = 0;
+            shot_reheld = 0;
+            dbg("hud: Canon's screen given back after %d ms (left LV)", now - gone_since);
+            canon_held = 0;
+            gone_since = 0;
+            vram_shown = 0;
+            canon_gui_enable_front_buffer(0);
+            if (was_hidden && DISPLAY_IS_ON) bmp_on();
+        }
+        else if (!DISPLAY_IS_ON && (now - gone_since >= 2500) &&
+                 job_state_ready_to_take_pic() && (now - last_shot_ms > 2500))
+        {
+            /* Match stock M-Film 0.2.8: NEVER call canon_gui_enable_front_buffer(1)
+             * during a photo capture blackout; only release on true sleep. */
+            int was_hidden = shot_bmp_hidden;
+            shot_bmp_hidden = 0;
+            shot_visible_since = 0;
+            shot_reheld = 0;
+            dbg("hud: Canon's screen given back after %d ms (display off)", now - gone_since);
+            canon_held = 0;
+            gone_since = 0;
+            vram_shown = 0;
+            canon_gui_enable_front_buffer(1);
+            if (was_hidden && DISPLAY_IS_ON) bmp_on();
+        }
+        else if (shot_bmp_hidden || !job_state_ready_to_take_pic() || (now - last_shot_ms < 3500))
+        {
+            /* Hide only the BMP overlay during capture blackout & LV resume so Canon's
+             * native LiveView icons cannot flash during the gap before hud_visible() == 1.
+             * Safety timeout prevents BMP from ever remaining stuck off. */
+            if (shot_bmp_hidden && (now - gone_since >= 5000) &&
+                job_state_ready_to_take_pic() && (now - last_shot_ms > 5000))
+            {
+                shot_bmp_hidden = 0;
+                shot_visible_since = 0;
+                shot_reheld = 0;
+                if (DISPLAY_IS_ON) bmp_on();
+            }
+            else
+            {
+                shot_bmp_hidden = 1;
+                shot_visible_since = 0;
+                shot_reheld = 0;
+                bmp_off();
+            }
         }
     }
 
@@ -2286,18 +3578,19 @@ static void hud_step()
         plate_on_screen = 0;
 #endif
         hud_all_stale();
-        last_sig = -1;
+        sig_valid = 0;
     }
 
     if (!visible)
     {
-        /* HUD switched off or roll rewound: wipe it once we're back on the LiveView screen */
-        if (drawn && (!hud_enabled || !roll_loaded) && lv && display_idle() && !ui_running)
+        /* roll rewound or LiveView left: reset signature */
+        if (drawn && !roll_loaded && lv && display_idle() && !ui_running)
         {
             hud_clear();
             drawn = 0;
         }
-        last_sig = -1;
+        sig_valid = 0;
+        af_sent_valid = 0;
         return;
     }
     drawn = 1;
@@ -2325,28 +3618,139 @@ static void hud_step()
     int lit = !leds_on_half || get_halfshutter_pressed() || now < leds_until || now - dial_until < 0;
     int blink = (now / 400) % 2;
     int ev8 = lit ? get_ae_value() : 0;
+    int afx = af_box_x, afy = af_box_y;
+    af_box_clamp(&afx, &afy);
+    int afsz = COERCE(af_box_size, 0, 4);
+    int afst = hud_af_state_now(now);
+    int banner_on = hud_banner_until && now - hud_banner_until < 0 && hud_banner_msg[0];
+    int style = COERCE(hud_style, 0, FOS_HUD_STYLES - 1);
+    int flash_on = now - leds_until < 0;
+    int batt = hud_batt ? fos_port_battery(0) : -1;
 
-    int sig = lit | blink << 1 | need_wind << 2 | (frames_shot & 0xFF) << 3
-            | lens_info.raw_shutter << 11 | (ev8 & 0xFF) << 19 | (current_fstop() & 0x1F) << 27;
-    if (now - leds_until < 0) sig ^= 0x400;     /* the clean viewfinder's count goes when this does */
+    int sig_layout = style | (focus_screen << 3) | ((!roll_loaded) << 4) | (plate << 5) | ((hud_batt_pct ? 1 : 0) << 6);
+    int sig_meter  = lit | (blink << 1) | ((fstop_now & 0x1F) << 2) | ((ev8 & 0xFF) << 7) | ((lens_widest & 0x1F) << 15) | ((batt & 0x7F) << 20);
+    int sig_bar    = lit | (blink << 1) | (need_wind << 2) | ((frames_shot & 0xFF) << 3)
+                   | (lens_info.raw_shutter << 11) | ((fstop_now & 0x1F) << 19)
+                   | (flash_on << 24) | ((ROLL_FINISHED ? 1 : 0) << 25) | ((af_adjust_mode ? 1 : 0) << 26);
+    sig_bar       ^= (lens_info.raw_iso << 5) ^ (lens_info.iso_auto << 13) ^ (lens_info.ae << 17)
+                   ^ ((hud_shoot_mode_code() & 3) << 9) ^ (iso_lock << 27) ^ ((batt & 0x7F) << 20);
+    int sig_af     = afx | (afy << 10) | (afsz << 20) | ((af_adjust_mode ? 1 : 0) << 23) | (afst << 24);
+    int sig_banner = (banner_on ? 1 : 0) | ((af_adjust_mode ? 1 : 0) << 1) | ((hud_shoot_mode_code() < 0 ? 1 : 0) << 2)
+                   | ((hud_banner_seq & 0xFFFF) << 4);
+    int sig_qmenu  = (qmenu_open ? 1 : 0) | ((COERCE(qmenu_sel, 0, 6)) << 1)
+                   | ((COERCE(metering_pref, 0, 3)) << 4) | ((COERCE(iso_lock, 0, 2)) << 6)
+                   | ((expsim_get() > 0 ? 1 : 0) << 8) | ((hud_shoot_mode_code() & 3) << 9)
+                   | ((lens_info.ae & 0xFF) << 11) | (style << 19) | ((COERCE(focus_mode_pref, 0, 2)) << 22);
 
-    /* put together on change (the rows that changed go to the screen), the
-     * stale rows put back, and every second all of it, to win over Canon's
-     * overlays where the check doesn't see them */
-    int changed = sig != last_sig || hud_dirty;
-    int all = now - last_all > 1000;
+    int af_y0 = afy - af_box_h_px[afsz] / 2 - 16;
+    int af_y1 = afy + af_box_h_px[afsz] / 2 + 16;
+
+    int af_busy = get_halfshutter_pressed() || (lv_focus_status == 3);
+    static int last_af_meter_ms = 0;
+    uint32_t band_mask = 0;
+    int all = !af_busy && (now - last_all > 5000);
+    int full_reset = !sig_valid || hud_dirty || all || sig_layout != last_sig_layout;
+    int meter_due = !af_busy || (now - last_af_meter_ms >= 180);
+    int meter_changed = 0;
+    if (full_reset)
+    {
+        band_mask = 0x3FFu;
+    }
+    else
+    {
+        if (meter_due && sig_meter != last_sig_meter)
+        {
+            band_mask |= (style == FOS_HUD_CLASSIC && roll_loaded) ? 0x3FFu : (1u << 9);
+            meter_changed = 1;
+        }
+        if (meter_due && sig_bar != last_sig_bar)
+        {
+            band_mask |= (1u << 9);
+            meter_changed = 1;
+        }
+        if (sig_banner != last_sig_banner)
+            band_mask |= (1u << 0);
+        if (sig_af != last_sig_af)
+            band_mask |= band_mask_for_y(prev_af_y0, prev_af_y1) | band_mask_for_y(af_y0, af_y1);
+        if (sig_qmenu != last_sig_qmenu)
+            band_mask |= band_mask_for_y(354, 428);
+    }
+
+    static int last_pal_chk = 0;
+    if (!plate && now - last_pal_chk >= 150)
+    {
+        last_pal_chk = now;
+        hud_palette_ensure_opaque(1);
+    }
+
+    static int last_af_chk = 0, af_od_logs = 0;
+    if (!plate && !af_busy && band && put_sum && stale && !peaking_drawn &&
+        sig_valid && !all && !hud_dirty && now - last_af_chk >= 500)
+    {
+        last_af_chk = now;
+        uint8_t *vram = bmp_vram();
+        if (vram)
+        {
+            int cy0 = COERCE(af_y0, 0, FOS_H - 1);
+            int cy1 = COERCE(af_y1, cy0, FOS_H - 1);
+            int xfull[2] = { 0, FOS_W };
+            int bad = 0, by0 = -1, by1 = -1;
+            for (int y = cy0; y <= cy1; y++)
+            {
+                if (span_sum(vram + y * BMPPITCH, xfull, 2) != put_sum[y])
+                {
+                    stale[y >> 3] |= 1 << (y & 7);
+                    if (by0 < 0) by0 = y;
+                    by1 = y;
+                    bad++;
+                }
+            }
+            if (bad)
+            {
+                band_mask |= band_mask_for_y(by0, by1);
+                if (!af_busy && af_od_logs++ < 8)
+                    dbg("hud: af rows overdrawn (%d..%d, %d rows), restored", by0, by1, bad);
+            }
+        }
+    }
+
+    int changed = band_mask != 0;
     if (changed || all || hud_stale)
     {
         hud_dirty = 0;
+        hud_fast_dirty = 0;
         hud_stale = 0;
-        last_sig = sig;
-        if (all || FOS_LV_ONLY) last_all = now;     /* the EOS M draws all of it each time */
-        hud_draw(lit, blink, plate, all, !changed);
+        sig_valid = 1;
+        last_sig_layout = sig_layout;
+        if (full_reset || meter_due)
+        {
+            last_sig_meter = sig_meter;
+            last_sig_bar = sig_bar;
+            if (af_busy && (full_reset || meter_changed))
+                last_af_meter_ms = now;
+        }
+        last_sig_af = sig_af;
+        last_sig_banner = sig_banner;
+        last_sig_qmenu = sig_qmenu;
+        prev_af_y0 = af_y0;
+        prev_af_y1 = af_y1;
+        if (all) last_all = now;
+        hud_draw(lit, blink, plate, all, !changed, band_mask);
+        if (!plate)
+            af_sentinel_capture(bmp_vram(), afx, afy, afsz);
+        else
+            af_sent_valid = 0;
         plate_drawn = plate;
 #if !FOS_LV_ONLY
         plate_on_screen = plate;
 #endif
     }
+    else
+    {
+        hud_fast_dirty = 0;
+    }
+    if (reveal_bmp && DISPLAY_IS_ON)
+        bmp_on();
 }
 
 /* ---------------------------------------------------------------- keys */
@@ -2355,14 +3759,37 @@ static void hud_step()
  * doesn't use goes on to Canon, like the ML menu does */
 static int ui_key(struct event *event, int key)
 {
+    if (key != 0)
+        idle_wakeup_reset_counters(event->param);
+    if (ui_is_lens_wait)
+    {
+        if (key == 0 || key == MODULE_KEY_UNPRESS_HALFSHUTTER || key == MODULE_KEY_UNPRESS_FULLSHUTTER)
+            return 1;
+        if (key == MODULE_KEY_MENU || key == MODULE_KEY_TRASH || key == MODULE_KEY_TOUCH_2_FINGER)
+        {
+            ui_chain_open = FOS_OPEN_HOME;
+            keyq_push(FK_LEAVE);
+            return 0;
+        }
+        if (key == MODULE_KEY_PLAY)
+        {
+            ui_chain_open = FOS_OPEN_PRINTS;
+            keyq_push(FK_LEAVE);
+            return 0;
+        }
+        /* Block half-shutter, full-shutter, REC, and all other keys in EXTEND LENS */
+        return 0;
+    }
     int dir = 0;
     switch (key)
     {
         case MODULE_KEY_PRESS_HALFSHUTTER:
         case MODULE_KEY_PRESS_FULLSHUTTER:
+            ui_abort = 1;               /* exit M-Film UI cleanly first so Canon doesn't race GUIMODE_ML_MENU */
+            return 0;
         case MODULE_KEY_REC:
-            ui_abort = 1;               /* back to the camera, ready to shoot */
-            return 1;
+            ui_abort = 1;               /* back to the viewfinder without triggering Canon movie rec */
+            return 0;
         case MODULE_KEY_UNPRESS_HALFSHUTTER:
         case MODULE_KEY_UNPRESS_FULLSHUTTER:
             return 1;                   /* Canon must see the shutter let go */
@@ -2406,78 +3833,461 @@ static int ui_key(struct event *event, int key)
     return 0;
 }
 
-static unsigned int lv_key(unsigned int key)
+/* Decode EOS M 1-finger touch screen coordinates (0..719 x 0..479).
+ * Verified from EOS M 2.0.2 ROM (0xFF3355F8..0xFF3356F0): Canon's TouchPanel
+ * driver writes live 1-finger pixel coordinates to uint16_t[2] at 0x4D408
+ * (X = 0..719, Y = 0..479) before dispatching BGMT_TOUCH_1_FINGER (0x6f). */
+static int extract_touch_xy(struct event *event, int *tx, int *ty)
 {
-    /* what used to open the Magic Lantern menu opens home instead */
-    if (key == MODULE_KEY_TRASH || key == MODULE_KEY_TOUCH_2_FINGER)
+    int rx = -1, ry = -1;
+#ifdef CONFIG_EOSM
+    rx = (int) (*(const volatile uint16_t *) 0x4D408);
+    ry = (int) (*(const volatile uint16_t *) 0x4D40A);
+#endif
+    if (rx >= 0 && rx < FOS_W && ry >= 0 && ry < FOS_H && (rx != 0 || ry != 0))
     {
-        if (shooting_screen())
+        *tx = rx;
+        *ty = ry;
+        return 1;
+    }
+
+    uintptr_t obj = (uintptr_t) event->obj;
+    if (obj >= 0x4000 && obj < 0x10000000 && (obj & 3) == 0)
+    {
+        const uint32_t *w = (const uint32_t *) event->obj;
+        uint32_t w1 = w[1];
+        if (w1 >= 0x4000 && w1 < 0x10000000 && (w1 & 3) == 0)
         {
-            dbg("key: home");
-            open_ui(FOS_OPEN_HOME);
+            const uint32_t *sub = (const uint32_t *) (uintptr_t) w1;
+            uint32_t s1 = sub[1];
+            int sx = (int) (s1 & 0xFFFF);
+            int sy = (int) ((s1 >> 16) & 0xFFFF);
+            if (sx >= 0 && sx < FOS_W && sy >= 0 && sy < FOS_H && (sx != 0 || sy != 0))
+            {
+                *tx = sx;
+                *ty = sy;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* Explicit list of physical user buttons/unpress/touch codes that must be
+ * swallowed so Canon's native UI never pops up, while allowing Canon's
+ * internal system/LV/display-wake GMT_* events to pass through cleanly. */
+static int is_blocked_user_key(struct event *event, unsigned int key)
+{
+    if (key != 0) return 1;
+    switch (event->param)
+    {
+#ifdef BGMT_UNPRESS_SET
+        case BGMT_UNPRESS_SET:
+#endif
+#ifdef BGMT_Q_SET
+        case BGMT_Q_SET:
+#endif
+#ifdef BGMT_UNPRESS_LEFT
+        case BGMT_UNPRESS_LEFT:
+        case BGMT_UNPRESS_RIGHT:
+        case BGMT_UNPRESS_UP:
+        case BGMT_UNPRESS_DOWN:
+#endif
+#ifdef BGMT_UNPRESS_UDLR
+        case BGMT_UNPRESS_UDLR:
+#endif
+#ifdef CONFIG_TOUCHSCREEN
+        case BGMT_TOUCH_1_FINGER:
+        case BGMT_UNTOUCH_1_FINGER:
+        case BGMT_TOUCH_2_FINGER:
+        case BGMT_UNTOUCH_2_FINGER:
+#ifdef BGMT_TOUCH_MOVE
+        case BGMT_TOUCH_MOVE:
+#endif
+#ifdef BGMT_TOUCH_PINCH_START
+        case BGMT_TOUCH_PINCH_START:
+#endif
+#ifdef BGMT_TOUCH_PINCH_STOP
+        case BGMT_TOUCH_PINCH_STOP:
+#endif
+#endif
+            return 1;
+    }
+    return 0;
+}
+
+/* System-critical Canon events that must ALWAYS pass through so shooting,
+ * battery/card door safety, and clean shutdown continue to work reliably. */
+static int is_passthrough_event(struct event *event, int key)
+{
+    if (event->param < 0) return 1;
+    switch (key)
+    {
+        case MODULE_KEY_PRESS_HALFSHUTTER:
+        case MODULE_KEY_UNPRESS_HALFSHUTTER:
+        case MODULE_KEY_PRESS_FULLSHUTTER:
+        case MODULE_KEY_UNPRESS_FULLSHUTTER:
+        case MODULE_KEY_LV:
+            return 1;
+    }
+    switch (event->param)
+    {
+#ifdef GMT_OLC_INFO_CHANGED
+        case GMT_OLC_INFO_CHANGED:
+#endif
+#ifdef GMT_GUICMD_START_AS_CHECK
+        case GMT_GUICMD_START_AS_CHECK:
+#endif
+#ifdef GMT_GUICMD_OPEN_SLOT_COVER
+        case GMT_GUICMD_OPEN_SLOT_COVER:
+#endif
+#ifdef GMT_GUICMD_LOCK_OFF
+        case GMT_GUICMD_LOCK_OFF:
+#endif
+            return 1;
+    }
+    return 0;
+}
+
+
+static unsigned int lv_key(struct event *event, unsigned int key, int count)
+{
+    int now = get_ms_clock();
+
+    /* Touchscreen handling on EOS M:
+     *  - 2-finger tap opens M-Film Home
+     *  - 1-finger tap places the single-point AF box directly (never triggers Canon UI!)
+     *  - All untouch / move / pinch events are swallowed so Canon's hidden buttons never fire. */
+#ifdef CONFIG_TOUCHSCREEN
+    if (event->param == BGMT_TOUCH_2_FINGER)
+    {
+        af_touch_active = 0;
+        af_adjust_mode = 0;
+        qmenu_open = 0;
+        if (lv && display_idle()) open_ui(FOS_OPEN_HOME);
+        return 0;
+    }
+    if (event->param == BGMT_TOUCH_1_FINGER)
+    {
+        af_touch_active = 1;
+        af_touch_last_ms = now;
+        qmenu_open = 0;
+        if (lv && display_idle())
+        {
+            int tx = 0, ty = 0;
+            if (extract_touch_xy(event, &tx, &ty))
+            {
+                af_box_clamp(&tx, &ty);
+                af_box_x = tx;
+                af_box_y = ty;
+                af_box_dirty = 1;
+                filmroll_lv_af_result = -1;
+                hud_fast_dirty = 1;
+            }
         }
         return 0;
     }
-
-    /* PLAY: the developed prints, never Canon's playback of what the
-     * darkroom hasn't seen yet */
-    if (key == MODULE_KEY_PLAY && play_lock && shooting_screen())
+#ifdef BGMT_TOUCH_MOVE
+    if (event->param == BGMT_TOUCH_MOVE)
     {
-        dbg("key: PLAY -> prints");
+        if (af_touch_active && lv && display_idle() && now - af_touch_last_ms >= 35)
+        {
+            int tx = 0, ty = 0;
+            if (extract_touch_xy(event, &tx, &ty))
+            {
+                af_touch_last_ms = now;
+                af_box_clamp(&tx, &ty);
+                af_box_x = tx;
+                af_box_y = ty;
+                af_box_dirty = 1;
+                filmroll_lv_af_result = -1;
+                hud_fast_dirty = 1;
+            }
+        }
+        return 0;
+    }
+#endif
+    if (event->param == BGMT_UNTOUCH_1_FINGER || event->param == BGMT_UNTOUCH_2_FINGER
+#ifdef BGMT_TOUCH_PINCH_START
+        || event->param == BGMT_TOUCH_PINCH_START
+#endif
+#ifdef BGMT_TOUCH_PINCH_STOP
+        || event->param == BGMT_TOUCH_PINCH_STOP
+#endif
+       )
+    {
+        af_touch_active = 0;
+        return 0;
+    }
+#endif
+
+    /* MENU / TRASH: open M-Film Home (never Canon's native menu!) */
+    if (key == MODULE_KEY_MENU || key == MODULE_KEY_TRASH)
+    {
+        af_adjust_mode = 0;
+        qmenu_open = 0;
+        open_ui(FOS_OPEN_HOME);
+        return 0;
+    }
+
+    /* PLAY: always open M-Film Prints (never Canon's native playback!) */
+    if (key == MODULE_KEY_PLAY)
+    {
+        af_adjust_mode = 0;
+        qmenu_open = 0;
         open_ui(FOS_OPEN_PRINTS);
         return 0;
     }
 
-    /* only on the plain LiveView screen: never steal keys from Canon's menus or dialogs */
-    if (!lv || !roll_loaded || !display_idle())
-        return 1;
-
-    if (key == MODULE_KEY_PRESS_HALFSHUTTER || key == MODULE_KEY_UNPRESS_HALFSHUTTER)
-        hud_dirty = 1;
-
-    /* aperture ring for manual lenses: the wheel in Av mode (where it has
-     * nothing to adjust without a lens), or up/down if the user prefers */
-    if (lens_is_manual() && !ROLL_FINISHED)
+    /* REC (red movie button): quick-open Film Shelf (never starts Canon movie recording!).
+     * Do NOT bind MODULE_KEY_LV: EOS M1 has no physical LV button and Canon emits LV wake events. */
+    if (key == MODULE_KEY_REC)
     {
-        int dir = 0;
-        if (aperture_keys == 0 && shooting_mode == SHOOTMODE_AV)
-            dir = (key == MODULE_KEY_WHEEL_RIGHT) ? 1 : (key == MODULE_KEY_WHEEL_LEFT) ? -1 : 0;
-        else if (aperture_keys == 1)
-            dir = (key == MODULE_KEY_PRESS_UP) ? 1 : (key == MODULE_KEY_PRESS_DOWN) ? -1 : 0;
-        if (dir)
+        af_adjust_mode = 0;
+        qmenu_open = 0;
+        open_ui(FOS_OPEN_SHELF);
+        return 0;
+    }
+
+    /* INFO: toggle single-point AF area adjustment mode (Requirement #5) */
+    if (key == MODULE_KEY_INFO)
+    {
+        qmenu_open = 0;
+        af_adjust_mode = !af_adjust_mode;
+        if (af_adjust_mode)
+            hud_set_banner("AF: ARROWS MOVE / WHEEL SIZE / SET CENTER", 2200);
+        else
+            hud_set_banner(0, 0);
+        hud_fast_dirty = 1;
+        return 0;
+    }
+
+    /* While in INFO single-point AF adjustment mode:
+     *  - UP / DOWN / LEFT / RIGHT move the real Canon single-point AF box immediately
+     *  - Rear wheel RIGHT enlarges AF box, LEFT shrinks AF box (5 sizes, saved)
+     *  - SET quick-centers the AF box to optical center (360, 240) */
+    if (af_adjust_mode)
+    {
+        int ax = af_box_x, ay = af_box_y;
+        switch (key)
         {
-            step_manual_fstop(dir);
-            leds_until = get_ms_clock() + 2000;
-            hud_dirty = 1;
-            return 0;
+            case MODULE_KEY_PRESS_LEFT:
+                ax -= 28; af_box_clamp(&ax, &ay);
+                af_box_x = ax; af_box_y = ay; af_box_dirty = 1;
+                filmroll_lv_af_result = -1; hud_fast_dirty = 1;
+                return 0;
+            case MODULE_KEY_PRESS_RIGHT:
+                ax += 28; af_box_clamp(&ax, &ay);
+                af_box_x = ax; af_box_y = ay; af_box_dirty = 1;
+                filmroll_lv_af_result = -1; hud_fast_dirty = 1;
+                return 0;
+            case MODULE_KEY_PRESS_UP:
+                ay -= 24; af_box_clamp(&ax, &ay);
+                af_box_x = ax; af_box_y = ay; af_box_dirty = 1;
+                filmroll_lv_af_result = -1; hud_fast_dirty = 1;
+                return 0;
+            case MODULE_KEY_PRESS_DOWN:
+                ay += 24; af_box_clamp(&ax, &ay);
+                af_box_x = ax; af_box_y = ay; af_box_dirty = 1;
+                filmroll_lv_af_result = -1; hud_fast_dirty = 1;
+                return 0;
+            case MODULE_KEY_WHEEL_RIGHT:
+            case MODULE_KEY_WHEEL_DOWN:
+            {
+                int sz = COERCE(af_box_size + 1, 0, 4);
+                af_box_size = sz;
+                af_box_clamp(&ax, &ay);
+                af_box_x = ax; af_box_y = ay; af_box_dirty = 1;
+                hud_set_banner(af_size_names[sz], 1100);
+                return 0;
+            }
+            case MODULE_KEY_WHEEL_LEFT:
+            case MODULE_KEY_WHEEL_UP:
+            {
+                int sz = COERCE(af_box_size - 1, 0, 4);
+                af_box_size = sz;
+                af_box_clamp(&ax, &ay);
+                af_box_x = ax; af_box_y = ay; af_box_dirty = 1;
+                hud_set_banner(af_size_names[sz], 1100);
+                return 0;
+            }
+            case MODULE_KEY_PRESS_SET:
+            case MODULE_KEY_Q:
+                af_box_x = 360;
+                af_box_y = 240;
+                af_box_dirty = 1;
+                filmroll_lv_af_result = -1;
+                hud_set_banner("AF POINT CENTERED", 900);
+                return 0;
+            default:
+                return is_blocked_user_key(event, key) ? 0 : 1;
         }
     }
 
-    if (ROLL_FINISHED)
+    /* Panasonic Lumix-style Quick Menu (toggled by SET): 7 tiles over LiveView */
+    if (qmenu_open)
     {
-        if (key == MODULE_KEY_PRESS_SET)
+        if (key == MODULE_KEY_PRESS_SET || key == MODULE_KEY_Q)
+        {
+            qmenu_open = 0;
+            hud_fast_dirty = 1;
+            return 0;
+        }
+        if (key == MODULE_KEY_PRESS_LEFT)
+        {
+            qmenu_sel = (qmenu_sel + 6) % 7;
+            leds_until = now + 4000;
+            hud_fast_dirty = 1;
+            return 0;
+        }
+        if (key == MODULE_KEY_PRESS_RIGHT)
+        {
+            qmenu_sel = (qmenu_sel + 1) % 7;
+            leds_until = now + 4000;
+            hud_fast_dirty = 1;
+            return 0;
+        }
+        if (key == MODULE_KEY_PRESS_UP || key == MODULE_KEY_PRESS_DOWN ||
+            key == MODULE_KEY_WHEEL_LEFT || key == MODULE_KEY_WHEEL_RIGHT ||
+            key == MODULE_KEY_WHEEL_UP || key == MODULE_KEY_WHEEL_DOWN)
+        {
+            int dir = (key == MODULE_KEY_PRESS_UP || key == MODULE_KEY_WHEEL_RIGHT || key == MODULE_KEY_WHEEL_DOWN) ? 1 : -1;
+            switch (COERCE(qmenu_sel, 0, 6))
+            {
+                case 0: /* MODE: Av / M (paint HUD first, fire blocking Canon switch 25 ms later) */
+                    shoot_mode_pref = (hud_shoot_mode_code() == 1) ? 0 : 1;
+                    shoot_mode_due = 1;
+                    shoot_mode_urgent = 1;
+                    shoot_mode_fire_ms = now + 25;
+                    break;
+                case 1: /* EV: Exposure Compensation (Av mode only) */
+                    if (shooting_mode == SHOOTMODE_AV)
+                        pending_ev_steps += dir;
+                    break;
+                case 2: /* METER: Eval / Partial / Spot / Center-wtd */
+                    metering_pref = (COERCE(metering_pref, 0, 3) + dir + 4) % 4;
+                    metering_due = 1;
+                    break;
+                case 3: /* ISO: Free / Locked / Auto */
+                    iso_lock = (COERCE(iso_lock, 0, 2) + dir + 3) % 3;
+                    iso_mode_due = 1;
+                    break;
+                case 4: /* FOCUS: AF / MF / AF+MF */
+                    focus_mode_pref = (COERCE(focus_mode_pref, 0, 2) + dir + 3) % 3;
+                    focus_mode_due = 1;
+                    break;
+                case 5: /* HUD: Classic / Minimal / Rangefinder / Clean */
+                    hud_enabled = 1;
+                    hud_style = (COERCE(hud_style, 0, FOS_HUD_STYLES - 1) + dir + FOS_HUD_STYLES) % FOS_HUD_STYLES;
+                    hud_all_stale();
+                    hud_dirty = 1;
+                    break;
+                case 6: /* ESIM: Exposure Simulation ON / OFF */
+                    expsim_set = expsim_get() > 0 ? 0 : 1;
+                    expsim_due = 1;
+                    break;
+            }
+            leds_until = now + 4000;
+            hud_fast_dirty = 1;
+            return 0;
+        }
+        return is_blocked_user_key(event, key) ? 0 : 1;
+    }
+
+    /* Normal viewfinder mode: consistent wheel = Aperture in both Av & M,
+     * UP/DOWN = EV in Av and Shutter Speed in M, LEFT/RIGHT = ISO, SET = Q.MENU.
+     * All hardware changes are queued to filmroll_task so Canon never draws its own UI. */
+
+    /* Rear wheel: Aperture in BOTH Av and M modes for consistency */
+    if (key == MODULE_KEY_WHEEL_LEFT || key == MODULE_KEY_WHEEL_RIGHT ||
+        key == MODULE_KEY_WHEEL_UP || key == MODULE_KEY_WHEEL_DOWN)
+    {
+        int dir = (key == MODULE_KEY_WHEEL_RIGHT || key == MODULE_KEY_WHEEL_DOWN) ? 1 : -1;
+        int steps = dir * count;
+        if (shooting_mode == SHOOTMODE_AV || shooting_mode == SHOOTMODE_M)
+        {
+            if (lens_is_manual())
+                step_manual_fstop(steps);
+            else
+                pending_av_steps += steps;
+            leds_until = now + 2200;
+            hud_fast_dirty = 1;
+        }
+        return 0;
+    }
+
+    /* UP / DOWN: Av -> Exposure Comp (±EV), M -> Shutter Speed */
+    if (key == MODULE_KEY_PRESS_UP || key == MODULE_KEY_PRESS_DOWN)
+    {
+        int dir = (key == MODULE_KEY_PRESS_UP) ? 1 : -1;
+        if (shooting_mode == SHOOTMODE_M)
+        {
+            pending_tv_steps += dir;
+        }
+        else if (shooting_mode == SHOOTMODE_AV)
+        {
+            pending_ev_steps += dir;
+        }
+        leds_until = now + 2200;
+        hud_fast_dirty = 1;
+        return 0;
+    }
+
+    /* LEFT / RIGHT: ISO adjustment when Free, polite notice when Locked or Auto */
+    if (key == MODULE_KEY_PRESS_LEFT || key == MODULE_KEY_PRESS_RIGHT)
+    {
+        if (iso_lock == 1)
+        {
+            hud_set_banner("ISO LOCKED TO FILM", 1400);
+        }
+        else if (iso_lock == 2)
+        {
+            hud_set_banner("ISO: AUTO MODE", 1400);
+        }
+        else
+        {
+            pending_iso_steps += (key == MODULE_KEY_PRESS_RIGHT) ? 1 : -1;
+            leds_until = now + 2200;
+            hud_fast_dirty = 1;
+        }
+        return 0;
+    }
+
+    /* SET / Q_SET: no roll -> Film Shelf, End-of-Roll -> dialog, Wind -> wind on, else -> Q.MENU */
+    if (key == MODULE_KEY_PRESS_SET || key == MODULE_KEY_Q)
+    {
+        if (!roll_loaded)
+        {
+            open_ui(FOS_OPEN_SHELF);
+            return 0;
+        }
+        if (ROLL_FINISHED)
         {
             open_ui(FOS_OPEN_END);
             return 0;
         }
-        return 1;
-    }
-
-    if (need_wind)
-    {
-        if (key == MODULE_KEY_PRESS_SET)
+        if (need_wind)
         {
             need_wind = 0;
-            leds_until = get_ms_clock() + 1500;
+            leds_until = now + 1500;
             hud_dirty = 1;
             return 0;
         }
+        if (!shoot_mode_due && (shooting_mode == SHOOTMODE_AV || shooting_mode == SHOOTMODE_M))
+            shoot_mode_pref = (shooting_mode == SHOOTMODE_M) ? 1 : 0;
+        qmenu_open = 1;
+        leds_until = now + 4000;
+        hud_fast_dirty = 1;
+        return 0;
     }
 
-    return 1;
+    /* Swallow every physical button/unpress/touch event so Canon's native UI
+     * never opens, while allowing internal Canon GMT_* system events (LV refresh,
+     * display wake-up, etc.) to pass through so the screen never goes black. */
+    return is_blocked_user_key(event, key) ? 0 : 1;
 }
 
-int handle_filmroll_keys(struct event *event)
+static int normalize_key(struct event *event)
 {
 #ifdef FEATURE_FILMOS_RETRACT
     /* test builds only (retract.c): the power-off request is held there while the lens is pulled in */
@@ -2485,12 +4295,82 @@ int handle_filmroll_keys(struct event *event)
     retract_event(event);
 #endif
     int key = module_translate_key(event->param, MODULE_KEY_PORTABLE);
+#ifdef CONFIG_EOSM
+    /* EOS M 2.0.2 ROM (0xFF0CC8EC): SUB DIAL LEFT = 0x00, SUB DIAL RIGHT = 0x01;
+     * MAIN DIAL LEFT = 0x02, MAIN DIAL RIGHT = 0x03. Accept BOTH pairs so the
+     * single rear wheel works reliably everywhere (INFO AF size, Av/M, M-Film UI). */
+    if (event->param == 0x00) return MODULE_KEY_WHEEL_LEFT;
+    if (event->param == 0x01) return MODULE_KEY_WHEEL_RIGHT;
+#endif
+    return key;
+}
+
+static volatile int last_non54_ev_ms = 0;
+static volatile int pending_rec54_ms = 0;
+static volatile int pending_rec54_ui = 0;
+
+int handle_filmroll_keys(struct event *event)
+{
+    /* Catch Canon menu -> LiveView exit synchronously on the very first event
+     * (including GMT_OLC_INFO_CHANGED) before Canon's LiveView icons can flash. */
+    if (canon_menu_allowed && canon_menu_seen && CURRENT_GUI_MODE == 0)
+    {
+        bmp_off();
+        canon_gui_disable_front_buffer();
+    }
+    else if (shot_bmp_hidden && !ui_running && !canon_menu_allowed && !ml_shutdown_requested)
+    {
+        bmp_off();
+    }
+
+    int key = normalize_key(event);
+    int ev_now = get_ms_clock();
     if (key && key != MODULE_KEY_PRESS_HALFSHUTTER && key != MODULE_KEY_UNPRESS_HALFSHUTTER &&
         key != MODULE_KEY_PRESS_FULLSHUTTER && key != MODULE_KEY_UNPRESS_FULLSHUTTER)
     {
-        int now = get_ms_clock();
-        last_key_ms = now ? now : 1;
+        last_key_ms = ev_now ? ev_now : 1;
     }
+
+#if defined(CONFIG_EOSM) && defined(GMT_GUICMD_PRESS_BUTTON_SOMETHING)
+    /* On EOS M 2.0.2 in Still mode with PROP_GUI_STATE == 6, EVERY other physical control
+     * emits its own explicit key/touch/shutter event, whereas the red REC button emits ONLY
+     * a standalone 0x54 (COM_SW_SOMETHING). Disambiguate with a 55 ms quiet window and ignore
+     * spurious 0x54 bursts emitted during sleep wake or Canon menu exit. */
+    if (event->param != GMT_OLC_INFO_CHANGED)
+    {
+        if (event->param == GMT_GUICMD_PRESS_BUTTON_SOMETHING)
+        {
+            if (!canon_menu_allowed && !ml_shutdown_requested && !wake_from_sleep &&
+                DISPLAY_IS_ON && ev_now - rec54_ignore_until >= 0 &&
+                !get_halfshutter_pressed() && job_state_ready_to_take_pic() &&
+                ev_now - last_non54_ev_ms >= 90 &&
+                ((ui_running && !ui_is_lens_wait) || (lv && display_idle() && filmroll_icu_keys_active && gui_state == 6)))
+            {
+                pending_rec54_ms = ev_now ? ev_now : 1;
+                pending_rec54_ui = ui_running;
+            }
+        }
+        else
+        {
+            last_non54_ev_ms = ev_now;
+            pending_rec54_ms = 0;
+        }
+    }
+#endif
+
+    /* Zero-cost RAM trace of physical keys across ALL modes (U=M-Film UI, C=Canon menu,
+     * A=LiveView AF adjust, L=LiveView normal), collapsing 0x54 spam into a counter. */
+    if (debug_log && event->param >= 0 && event->param != GMT_OLC_INFO_CHANGED
+#ifdef BGMT_TOUCH_MOVE
+        && event->param != BGMT_TOUCH_MOVE
+#endif
+        && key != MODULE_KEY_PRESS_HALFSHUTTER && key != MODULE_KEY_UNPRESS_HALFSHUTTER
+        && key != MODULE_KEY_PRESS_FULLSHUTTER && key != MODULE_KEY_UNPRESS_FULLSHUTTER)
+    {
+        int mode_flag = ui_running ? 2 : canon_menu_allowed ? 3 : (af_adjust_mode ? 1 : 0);
+        key_trace_push(event->param, key, mode_flag);
+    }
+
     if (ui_running)
     {
 #ifdef BGMT_UNPRESS_LEFT
@@ -2507,18 +4387,136 @@ int handle_filmroll_keys(struct event *event)
         return ui_key(event, key);
     }
 
-    if (!key)
+    /* Canon's own menu was explicitly opened from Settings > Canon menu:
+     * allow normal Canon navigation until the user returns to LiveView.
+     * Pressing PLAY cleanly exits Canon menu straight into M-Film Prints
+     * (never Canon's native playback). Also hide BMP synchronously the moment
+     * CURRENT_GUI_MODE returns to 0 so Canon LiveView icons never flash. */
+    if (canon_menu_allowed)
+    {
+        if (canon_menu_seen && CURRENT_GUI_MODE == 0)
+        {
+            bmp_off();
+            canon_gui_disable_front_buffer();
+        }
+        if (key == MODULE_KEY_PLAY)
+        {
+            canon_menu_to_prints = 1;
+            return 0;
+        }
+        if (canon_menu_seen && key == MODULE_KEY_MENU && CURRENT_GUI_MODE == GUIMODE_MENU)
+            canon_menu_exiting = 1;
         return 1;
+    }
+
+    /* CRITICAL: Always let ALL 4 shutter events (PRESS & UNPRESS HALF/FULL) and hardware
+     * safety events reach Canon BEFORE display-off filtering! Swallowing UNPRESS_FULLSHUTTER
+     * or UNPRESS_HALFSHUTTER while DISPLAY_IS_ON == 0 during exposure or sleep wake freezes Canon! */
+    if (is_passthrough_event(event, key))
+    {
+        if (key == MODULE_KEY_PRESS_HALFSHUTTER)
+        {
+            int now = get_ms_clock();
+            if (!DISPLAY_IS_ON || lv_paused)
+            {
+                idle_wakeup_reset_counters(event->param);
+                pending_rec54_ms = 0;
+                rec54_ignore_until = now + 2000;
+                if (lv_paused)
+                    wake_from_sleep = 1;
+            }
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+            icu_unlock_after_ms = now + 200;
+            if (filmroll_icu_keys_active || gui_state == 6)
+                eosm_icu_keys_release(1, now);
+#endif
+            if (af_adjust_mode) { af_adjust_mode = 0; hud_set_banner(0, 0); }
+            if (qmenu_open) qmenu_open = 0;
+            /* Only reset AF result on a fresh rising edge (never wipe a focus lock
+             * from switch bounce or a PROP_LV_AF_RESULT that just arrived). */
+            if ((!half_press_ms || now - half_press_ms > 250) &&
+                (now - filmroll_lv_af_result_ms) > 80)
+                filmroll_lv_af_result = -1;
+            half_press_ms = now ? now : 1;
+            hud_fast_dirty = 1;
+        }
+        else if (key == MODULE_KEY_UNPRESS_HALFSHUTTER)
+        {
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+            icu_unlock_after_ms = get_ms_clock() + 500;
+#endif
+            half_press_ms = 0;
+            if (filmroll_lv_af_result == 0)
+                filmroll_lv_af_result = -1;     /* instant green -> white on release */
+            hud_fast_dirty = 1;
+        }
+        return 1;
+    }
+
+    /* During photo capture blackout (shutter exposure / RAW write), NEVER enter
+     * auto-sleep wake logic or call idle_wakeup_reset_counters / fake_simple_button. */
+    if (!DISPLAY_IS_ON && (!job_state_ready_to_take_pic() || (ev_now - last_shot_ms <= 2500)))
+        return is_blocked_user_key(event, key) ? 0 : 1;
+
+    /* Display-off handling (auto-sleep): intercept PLAY/MENU/REC so Canon's native
+     * playback or menu NEVER opens from sleep. Shutter events already passed through above.
+     * Do NOT bind MODULE_KEY_LV here: Canon wake events can emit LV and wrongly open Shelf. */
+    if (!DISPLAY_IS_ON && !ml_shutdown_requested &&
+        event->param >= 0 && event->param != GMT_OLC_INFO_CHANGED
+#ifdef BGMT_TOUCH_MOVE
+        && event->param != BGMT_TOUCH_MOVE
+#endif
+        )
+    {
+        idle_wakeup_reset_counters(event->param);
+        if (key == MODULE_KEY_PLAY)
+        {
+            af_adjust_mode = 0;
+            qmenu_open = 0;
+            open_ui(FOS_OPEN_PRINTS);
+            return 0;
+        }
+        if (key == MODULE_KEY_MENU || key == MODULE_KEY_TRASH)
+        {
+            af_adjust_mode = 0;
+            qmenu_open = 0;
+            open_ui(FOS_OPEN_HOME);
+            return 0;
+        }
+        if (key == MODULE_KEY_REC)
+        {
+            af_adjust_mode = 0;
+            qmenu_open = 0;
+            open_ui(FOS_OPEN_SHELF);
+            return 0;
+        }
+        if (is_blocked_user_key(event, key))
+        {
+            pending_rec54_ms = 0;
+            rec54_ignore_until = ev_now + 2000;
+            fake_simple_button(MLEV_TURN_ON_DISPLAY);
+            hud_dirty = 1;
+            return 0;               /* wake LCD without triggering Canon native UI */
+        }
+        return 1;
+    }
+
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+    /* Swallow the synthetic 0x37 emitted by Canon's 0xFF0CCCE4 on PROP_GUI_STATE 6 -> 0
+     * ONLY while idle in LiveView (never during shutter/capture!). */
+    if (event->param == 0x37 && lv && DISPLAY_IS_ON && job_state_ready_to_take_pic() &&
+        (filmroll_icu_keys_active ||
+         (filmroll_icu_swallow_0_until && get_ms_clock() < filmroll_icu_swallow_0_until)))
+        return 0;
+#endif
 
     /* newer firmware may group several wheel clicks into one event */
     int count = 1;
-    if (key == MODULE_KEY_WHEEL_LEFT || key == MODULE_KEY_WHEEL_RIGHT)
-        count = MAX(1, event->arg);
+    if (key == MODULE_KEY_WHEEL_LEFT || key == MODULE_KEY_WHEEL_RIGHT ||
+        key == MODULE_KEY_WHEEL_UP || key == MODULE_KEY_WHEEL_DOWN)
+        count = MAX(1, MIN(event->arg, 8));
 
-    int pass = 1;
-    for (int i = 0; i < count; i++)
-        pass = lv_key(key);
-    return pass;
+    return lv_key(event, key, count);
 }
 
 /* ---------------------------------------------------------------- the ML menu, replaced */
@@ -2540,6 +4538,8 @@ void filmroll_menu_requested()
 
 static void filmroll_init()
 {
+    filmroll_boot_stage = 1;
+    hud_enabled = 1;                        /* viewfinder is always enabled */
     if (roll_loaded)
         update_log_path();
     fos_ui_init();
@@ -2547,6 +4547,9 @@ static void filmroll_init()
     dbg("init: M-Film " MFILM_VERSION ", fork build %s %s, roll %d loaded %d shot %d/%d, startup %d hud %d",
         __DATE__, __TIME__, roll_number, roll_loaded, frames_shot, roll_exposures,
         startup_picker, hud_enabled);
+    dbg("boot curtain: t_disp=%d t_init=%d flags=%d t_draw=%d wipes=%d",
+        filmroll_boot_t_disp, filmroll_boot_t_init, filmroll_boot_init_flags,
+        filmroll_boot_t_draw, filmroll_boot_wipes);
 }
 
 /* The film OS's fonts are a file on the card (see fos_gfx.h): kept in
@@ -2605,20 +4608,53 @@ static void load_films()
 /* the film OS is the camera's start screen */
 static void startup_task()
 {
+    filmroll_boot_stage = 4;
     /* wait (up to ~15 s) for ML to finish booting and LiveView to settle */
-    for (int i = 0; i < 150; i++)
+    int retracted_since = 0;
+    for (int i = 0; i < 500; i++)
     {
         if (ml_started && shooting_screen())
             break;
-        if (i % 10 == 0 && ml_started)
+        if (ml_started && lens_retracted_now())
+        {
+            int now = get_ms_clock();
+            if (!retracted_since) retracted_since = now ? now : 1;
+            if (now >= 2700 && (now - retracted_since >= 400))
+            {
+                dbg("battery: bars=%d -> %d%%", battery_level_bars, fos_port_battery(0));
+                dbg("startup: collapsible lens retracted (err=%d idle=%d '%s'), opening M-Film lens prompt",
+                    filmroll_is_lv_err_dialog(), display_idle(), lens_info.name);
+                open_ui(FOS_OPEN_LENS);
+                while (ui_running && !ml_shutdown_requested)
+                    msleep(30);
+                if (shooting_screen())
+                    hud_dirty = 1;
+                return;
+            }
+        }
+        else
+        {
+            retracted_since = 0;
+        }
+        if (i % 33 == 0 && ml_started)
             DBG_STATE("startup waiting");
-        msleep(100);
+        msleep(30);
     }
-    msleep(300);
+    msleep(40);
 
     DBG_STATE("startup check");
+    dbg("battery: bars=%d -> %d%%", battery_level_bars, fos_port_battery(0));
+    dbg("startup lens: err=%d ex=%d ap=%d/%d fl=%d id=%d '%s'", filmroll_is_lv_err_dialog(),
+        lens_info.lens_exists, lens_info.raw_aperture, lens_info.raw_aperture_min,
+        lens_info.focal_len, lens_info.lens_id, lens_info.name);
     if (!ml_started || !shooting_screen())
     {
+        boot_curtain_finish(0);
+        clear_both_vram_empty();
+        bmp_off();
+        palette_canon();
+        canon_gui_enable_front_buffer(1);
+        if (DISPLAY_IS_ON) bmp_on();
         dbg("startup: not on the shooting screen, film OS skipped");
         return;
     }
@@ -2629,21 +4665,663 @@ static void startup_task()
         open_ui(FOS_OPEN_SHELF);
 }
 
-/* Film ISO: Locked (FS_ISO_LOCK), as M-Film for Sony has it. A film has one speed, so while a roll is
- * in the camera the ISO goes back to the film's whenever it is turned, a second after, between
- * pictures and not on a half-press; Canon's Auto ISO too. Free leaves it to the hand, as before. */
+/* Step a Canon 1/8-EV raw value (aperture, shutter, AE comp) by `steps` 1/3-stop
+ * increments (Canon's 1/3 stops sit at mod-8 offsets 0, 3, 5). */
+static int step_third_raw(int cur, int steps, int lo, int hi)
+{
+    static const int offs[3] = { 0, 3, 5 };
+    /* find nearest 1/3-stop index (in units of 1/3 stop from 0) */
+    int base = (cur >= 0) ? (cur / 8) : ((cur - 7) / 8);
+    int rem = cur - base * 8;
+    int sub = (rem >= 7) ? 3 : (rem >= 4) ? 2 : (rem >= 2) ? 1 : 0;
+    int idx = base * 3 + sub + steps;
+    int b2 = (idx >= 0) ? (idx / 3) : ((idx - 2) / 3);
+    int r2 = idx - b2 * 3;
+    int raw = b2 * 8 + offs[r2];
+    return COERCE(raw, lo, hi);
+}
+
+/* Standard Canon 1/3-stop ISO table (0 = Auto ISO, 72 = ISO 100 .. 128 = ISO 12800) */
+static const uint8_t free_iso_codes[] = {
+    0, 72, 75, 77, 80, 83, 85, 88, 91, 93, 96, 99, 101, 104, 107, 109, 112, 115, 117, 120, 123, 125, 128
+};
+static const uint8_t full_iso_codes[] = {
+    0, 72, 80, 88, 96, 104, 112, 120, 128
+};
+
+/* Step ISO cleanly (including Auto ISO = 0 at the bottom stop) and show a crisp HUD banner.
+ * Learns automatically if Canon C.Fn only accepts full-stop ISO increments so later presses
+ * never waste time retrying rejected 1/3 stops. */
+static void step_and_set_iso(int cur_raw, int steps)
+{
+    static int full_only = 0;
+    const uint8_t *tbl = full_only ? full_iso_codes : free_iso_codes;
+    int n = full_only ? (int) (sizeof(full_iso_codes) / sizeof(full_iso_codes[0]))
+                      : (int) (sizeof(free_iso_codes) / sizeof(free_iso_codes[0]));
+    int best = 0;
+    if (cur_raw > 0)
+    {
+        best = 1;
+        for (int i = 2; i < n; i++)
+            if (ABS((int) tbl[i] - cur_raw) < ABS((int) tbl[best] - cur_raw))
+                best = i;
+    }
+    int dir = steps > 0 ? 1 : -1;
+    int idx = COERCE(best + steps, 0, n - 1);
+    if (idx != best)
+    {
+        for (int tries = 0; tries < 4; tries++)
+        {
+            uint8_t want = tbl[idx];
+            if (lens_set_rawiso(want))
+            {
+                if (tries > 0 && !full_only && want != 0 && ((want - 72) % 8 == 0))
+                    full_only = 1;
+                break;
+            }
+            int next = idx + dir;
+            if (next < 0 || next >= n) break;
+            idx = next;
+        }
+    }
+
+    char msg[32];
+    snprintf(msg, sizeof(msg), "ISO: %d", lens_info.iso);
+    if (lens_info.raw_iso == 0)
+    {
+        if (lens_info.iso_auto > 0)
+            snprintf(msg, sizeof(msg), "ISO: AUTO (%d)", lens_info.iso_auto);
+        else
+            snprintf(msg, sizeof(msg), "ISO: AUTO");
+    }
+    dbg("iso: step %d from raw %d -> raw %d (%s)", steps, cur_raw, lens_info.raw_iso, msg);
+    hud_set_banner(msg, 1200);
+}
+
+/* Format a concise Clean-mode adjustment banner when tweaking shutter/aperture/EV */
+static void clean_expo_banner()
+{
+    if (hud_style != FOS_HUD_CLEAN || !roll_loaded) return;
+    char sh[12], ap[8], msg[48];
+    shutter_led(sh, sizeof(sh));
+    fos_format_fstop(ap, sizeof(ap), current_fstop());
+    if (shooting_mode == SHOOTMODE_AV && lens_info.ae)
+    {
+        int a = ABS(lens_info.ae);
+        int w = MIN(a / 8, 9);
+        int t = (a % 8) >= 5 ? 7 : (a % 8) >= 2 ? 3 : 0;
+        snprintf(msg, sizeof(msg), "f/%s  %s  EV %c%d.%d", ap, sh, lens_info.ae > 0 ? '+' : '-', w, t);
+    }
+    else
+        snprintf(msg, sizeof(msg), "f/%s  %s", ap, sh);
+    hud_set_banner(msg, 1500);
+}
+
+/* Manage the Settings > Canon menu whitelist window and dismiss any unexpected
+ * Canon GUI dialog that somehow appeared while lockdown is active. */
+static void canon_guard_step()
+{
+    int now = get_ms_clock();
+    if (canon_menu_allowed)
+    {
+        if (canon_menu_to_prints)
+        {
+            canon_menu_to_prints = 0;
+            canon_menu_allowed = 0;
+            canon_menu_seen = 0;
+            canon_menu_exiting = 0;
+            pending_rec54_ms = 0;
+            rec54_ignore_until = now + 600;
+            /* Jump DIRECTLY from GUIMODE_MENU -> GUIMODE_ML_MENU under palette_black()
+             * without visiting mode 0, so Canon LiveView never flashes. */
+            palette_black();
+            canon_gui_disable_front_buffer();
+            fill_both_vram_black();
+            dbg("canon menu: PLAY -> direct transition to M-Film Prints");
+            open_ui(FOS_OPEN_PRINTS);
+            return;
+        }
+        if (CURRENT_GUI_MODE == GUIMODE_MENU)
+            canon_menu_seen = 1;
+        /* Catch return from Canon menu the instant CURRENT_GUI_MODE drops to 0 (no wait
+         * for display_idle!), hiding Canon's BMP overlay immediately so Canon LV never flashes. */
+        if (lv && CURRENT_GUI_MODE == 0 &&
+            (canon_menu_seen || now - canon_menu_opened_ms > 2500))
+        {
+            bmp_off();
+            canon_gui_disable_front_buffer();
+            palette_canon();
+            clrscr();
+            canon_menu_allowed = 0;
+            canon_menu_seen = 0;
+            canon_menu_exiting = 0;
+            pending_rec54_ms = 0;
+            rec54_ignore_until = now + 600;
+            hud_all_stale();
+            hud_dirty = 1;
+            hud_step();
+            if (DISPLAY_IS_ON) bmp_on();
+            dbg("canon menu: exited back to LiveView, lockdown restored");
+        }
+        return;
+    }
+
+    if (ui_running || ml_shutdown_requested || !DISPLAY_IS_ON) return;
+
+#ifdef JUDGE_BOTTOM_INFO_DISP_TIMER_STATE
+    if (lv && display_idle())
+        MEM(JUDGE_BOTTOM_INFO_DISP_TIMER_STATE) = 0;
+#endif
+
+    /* When M-Film UI is NOT running (!ui_running), ANY non-zero Canon GUI mode —
+     * INCLUDING mode 93 (Canon's exposure compensation overlay!) — must be dismissed immediately. */
+    static int last_dismiss = 0;
+    if (lv && CURRENT_GUI_MODE != 0 && job_state_ready_to_take_pic() &&
+        (!get_halfshutter_pressed() || CURRENT_GUI_MODE == GUIMODE_ML_MENU) &&
+        now - last_dismiss > 150)
+    {
+        last_dismiss = now;
+        dbg("lockdown: dismissing unexpected Canon GUI mode %d", CURRENT_GUI_MODE);
+        SetGUIRequestMode(0);
+        hud_all_stale();
+        hud_dirty = 1;
+    }
+
+    /* Self-heal if LiveView preview is genuinely stuck with display_idle()==0.
+     * NEVER hammer SetGUIRequestMode(0) while Q.MENU is open, right after an Av/M
+     * mode switch, or while LiveView is running normally under ICU gs=6 (doing so
+     * stalls Canon's GUI task and causes Q.MENU Right-arrow lag!). */
+    static int lens_retract_since = 0;
+    if (lens_retracted_now() && !qmenu_open &&
+        (now - shoot_mode_last_ms > 1500) && (now - last_shot_ms > 2500))
+    {
+        if (!lens_retract_since) lens_retract_since = now ? now : 1;
+        else if (now - lens_retract_since >= 120)
+        {
+            lens_retract_since = 0;
+            dbg("lockdown: collapsible lens retracted mid-session (err=%d idle=%d), opening M-Film lens prompt",
+                filmroll_is_lv_err_dialog(), display_idle());
+            open_ui(FOS_OPEN_LENS);
+            return;
+        }
+    }
+    else
+    {
+        lens_retract_since = 0;
+    }
+    static int stuck_idle_since = 0;
+    static int last_heal = 0;
+    int benign_icu_lv = 0;
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+    if (gui_state == 6 && filmroll_icu_keys_active && !lv_paused)
+        benign_icu_lv = 1;
+#endif
+    if (lv && CURRENT_GUI_MODE == 0 && !display_idle() && !qmenu_open && !benign_icu_lv &&
+        (now - shoot_mode_last_ms > 1500) &&
+        !get_halfshutter_pressed() && job_state_ready_to_take_pic())
+    {
+        if (!stuck_idle_since) stuck_idle_since = now ? now : 1;
+        else if (now - stuck_idle_since > 800 && now - last_heal > 1500)
+        {
+            last_heal = now;
+            dbg("lockdown: stuck idle=0 (lv=%d on=%d gui=%d gs=%d paused=%d icu=%d), healing",
+                lv, DISPLAY_IS_ON, CURRENT_GUI_MODE, gui_state, lv_paused, filmroll_icu_keys_active);
+            lv_paused = 0;
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+            if (gui_state == 6 && !filmroll_icu_keys_active)
+                filmroll_icu_keys_active = 1;
+            else
+                SetGUIRequestMode(0);
+#else
+            SetGUIRequestMode(0);
+#endif
+            hud_all_stale();
+            hud_dirty = 1;
+        }
+    }
+    else
+    {
+        stuck_idle_since = 0;
+    }
+}
+
+/* Non-blocking PROP_LV_AFFRAME push helper (never sleeps on filmroll_task!). */
+static int af_fb_pending = 0, af_fb_seq = 0, af_fb_ms = 0, af_fb_orig_bw = 720, af_fb_orig_bh = 480;
+
+static void af_send_frame_now(int use_orig_size)
+{
+#ifdef CONFIG_PROP_REQUEST_CHANGE
+    uint32_t aff[32];
+    memset(aff, 0, sizeof(aff));
+    int len = filmroll_afframe_len;
+    if (len >= 104 && len <= (int) sizeof(aff))
+        memcpy(aff, (const void *) filmroll_afframe, len);
+    else
+    {
+        len = 124;
+        aff[0] = 5184;
+        aff[1] = 3456;
+        aff[4] = 720;
+        aff[5] = 480;
+        aff[20] = 1;
+    }
+    int sw = (int) aff[0];
+    int sh = (int) aff[1];
+    if (sw < 1000 || sw > 12000 || sh < 600 || sh > 8000)
+    {
+        sw = 5184; sh = 3456;
+        aff[0] = (uint32_t) sw;
+        aff[1] = (uint32_t) sh;
+    }
+    int sz = COERCE(af_box_size, 0, 4);
+    int ax = af_box_x, ay = af_box_y;
+    af_box_clamp(&ax, &ay);
+    int orig_bw = (aff[4] >= 160 && aff[4] <= (uint32_t) sw / 2) ? (int) aff[4] : 720;
+    int orig_bh = (aff[5] >= 120 && aff[5] <= (uint32_t) sh / 2) ? (int) aff[5] : 480;
+    int bw_s = use_orig_size ? af_fb_orig_bw : COERCE(af_box_w_px[sz] * sw / FOS_W, 360, sw / 3);
+    int bh_s = use_orig_size ? af_fb_orig_bh : COERCE(af_box_h_px[sz] * sh / FOS_H, 240, sh / 3);
+    int sx = COERCE(ax * sw / FOS_W - bw_s / 2, 100, sw - bw_s - 100);
+    int sy = COERCE(ay * sh / FOS_H - bh_s / 2, 100, sh - bh_s - 100);
+
+    aff[2] = (uint32_t) sx;
+    aff[3] = (uint32_t) sy;
+    aff[4] = (uint32_t) bw_s;
+    aff[5] = (uint32_t) bh_s;
+    aff[25] = 1;
+
+    af_fb_seq = filmroll_afframe_seq;
+    af_fb_ms = get_ms_clock();
+    af_fb_orig_bw = orig_bw;
+    af_fb_orig_bh = orig_bh;
+    af_fb_pending = (!use_orig_size && (bw_s != orig_bw || bh_s != orig_bh)) ? 1 : 0;
+
+    prop_request_change(PROP_LV_AFFRAME, aff, len);
+#else
+    (void) use_orig_size;
+#endif
+}
+
+/* Flush RAM key-event trace lazily to ML/FILMROLL.LOG only when camera is idle. */
+static void key_trace_flush(int now)
+{
+    if (!debug_log) return;
+    if (get_halfshutter_pressed() || af_box_dirty || !job_state_ready_to_take_pic() ||
+        (now - last_shot_ms < 2500) || (last_key_ms && now - last_key_ms < 800)) return;
+    if (key_trace_out != key_trace_in || key_trace_54 > 0)
+    {
+        static const char *const tag_str[4] = { "L", "A", "U", "C" };
+        char line[180];
+        int pos = snprintf(line, sizeof(line), "keys:");
+        while (key_trace_out != key_trace_in && pos < (int) sizeof(line) - 24)
+        {
+            struct key_trace_entry e = key_trace_buf[key_trace_out];
+            key_trace_out = (key_trace_out + 1) % KEY_TRACE_N;
+            pos += snprintf(line + pos, sizeof(line) - pos, " %x(%d%s)",
+                            (int) e.param, (int) e.key, tag_str[e.flags & 3]);
+        }
+        int n54 = key_trace_54;
+        key_trace_54 = 0;
+        if (n54 > 0 && pos < (int) sizeof(line) - 16)
+            snprintf(line + pos, sizeof(line) - pos, " [54x%d]", n54);
+        dbg("%s", line);
+    }
+    static int other_flushed = 0;
+    if (filmroll_other_n > other_flushed)
+    {
+        char line[180];
+        int pos = snprintf(line, sizeof(line), "other_ev:");
+        while (other_flushed < filmroll_other_n && pos < (int) sizeof(line) - 14)
+        {
+            unsigned int v = filmroll_other_ev[other_flushed++];
+            pos += snprintf(line + pos, sizeof(line) - pos, " %x:%x", (v >> 24) & 0xFFu, v & 0xFFFFFFu);
+        }
+        dbg("%s", line);
+    }
+}
+
+/* Execute queued AF-box movements, 1/3-stop exposure adjustments, Av/M shooting
+ * mode enforcement, and FlexiZone-Single AF sync safely on filmroll_task. */
+static void camera_ctrl_step()
+{
+    if (ui_running || canon_menu_allowed || ml_shutdown_requested) return;
+    if (!lv || !(display_idle() || (qmenu_open && !lv_paused && CURRENT_GUI_MODE == 0))) return;
+
+    int now = get_ms_clock();
+
+    /* 1. Non-blocking single-point AF box sync to Canon PROP_LV_AFFRAME
+     *    (EOS M 2.0.2 requires aff[25] = 1 and len = 124 bytes, verified in ROM 0xFF2A4474). */
+    if (af_box_dirty && !get_halfshutter_pressed())
+    {
+        af_box_dirty = 0;
+        af_send_frame_now(0);
+        hud_fast_dirty = 1;
+    }
+    else if (af_fb_pending && !get_halfshutter_pressed() && now - af_fb_ms >= 150)
+    {
+        af_fb_pending = 0;
+        if (filmroll_afframe_seq == af_fb_seq)
+            af_send_frame_now(1);
+    }
+
+    if (get_halfshutter_pressed() || !job_state_ready_to_take_pic()) return;
+
+#ifdef CONFIG_PROP_REQUEST_CHANGE
+    /* 2. Queued exposure adjustments (never triggers Canon UI!) */
+    if (pending_av_steps)
+    {
+        int s = pending_av_steps;
+        pending_av_steps = 0;
+        if (!lens_is_manual() && lens_info.raw_aperture)
+        {
+            int cur = lens_info.raw_aperture;
+            int lo = lens_info.raw_aperture_min ? lens_info.raw_aperture_min : 10;
+            int hi = lens_info.raw_aperture_max ? lens_info.raw_aperture_max : 96;
+            int want = step_third_raw(cur, s, lo, hi);
+            if (!lens_set_rawaperture(want) && lens_info.raw_aperture == cur)
+                lens_set_rawaperture(COERCE(want + (s > 0 ? 1 : -1), lo, hi));
+            clean_expo_banner();
+            hud_fast_dirty = 1;
+        }
+    }
+    if (pending_tv_steps)
+    {
+        int s = pending_tv_steps;
+        pending_tv_steps = 0;
+        if (lens_info.raw_shutter)
+        {
+            int cur = lens_info.raw_shutter;
+            int want = step_third_raw(cur, s, 16, FASTEST_SHUTTER_SPEED_RAW);
+            if (!lens_set_rawshutter(want) && lens_info.raw_shutter == cur)
+                lens_set_rawshutter(COERCE(want + (s > 0 ? 1 : -1), 16, FASTEST_SHUTTER_SPEED_RAW));
+            clean_expo_banner();
+            hud_fast_dirty = 1;
+        }
+    }
+    if (pending_ev_steps)
+    {
+        int s = pending_ev_steps;
+        pending_ev_steps = 0;
+        int cur = lens_info.ae;
+        int want = step_third_raw(cur, s, -MAX_AE_EV * 8, MAX_AE_EV * 8);
+        if (!lens_set_ae(want) && lens_info.ae == cur)
+            lens_set_ae(COERCE(want + (s > 0 ? 1 : -1), -MAX_AE_EV * 8, MAX_AE_EV * 8));
+        clean_expo_banner();
+        hud_fast_dirty = 1;
+    }
+    if (pending_iso_steps)
+    {
+        int s = pending_iso_steps;
+        pending_iso_steps = 0;
+        if (iso_lock == 0)
+        {
+            step_and_set_iso(lens_info.raw_iso, s);
+            hud_fast_dirty = 1;
+        }
+    }
+
+#ifdef PROP_METERING_MODE
+    /* 2b. Camera metering mode (0=Evaluative(3), 1=Partial(4), 2=Spot(1), 3=Center-wtd(5)) */
+    if (metering_due)
+    {
+        static const int canon_metering[4] = { 3, 4, 1, 5 };
+        int m = canon_metering[COERCE(metering_pref, 0, 3)];
+        metering_due = 0;
+        prop_request_change(PROP_METERING_MODE, &m, 4);
+        dbg("metering: set pref %d -> Canon %d", metering_pref, m);
+        hud_fast_dirty = 1;
+    }
+#endif
+
+#ifdef PROP_AF_MODE
+    /* 2c. Focus mode: 0 = AF (One-Shot 0), 1 = MF (3), 2 = AF+MF (One-Shot 0 + ring peaking).
+     * EOS M1 2.0.2 PROP_AF_MODE (0x80000004) is strictly 2 bytes (uint16_t); 4 bytes triggers ASSERT!
+     * Keep C.Fn-5 = 0 on EOS M1: setting C.Fn-5 = 3 disables EF-M focus-by-wire STM ring response! */
+    if (focus_mode_due)
+    {
+        uint16_t want_af = (uint16_t) ((focus_mode_pref == 1) ? 3 : 0);
+        focus_mode_due = 0;
+        prop_request_change(PROP_AF_MODE, &want_af, sizeof(want_af));
+#ifdef CONFIG_EOSM
+        SetCFnData(0, 5, 0);
+#endif
+        dbg("focus: set pref %d -> PROP_AF_MODE %d (2B)", focus_mode_pref, (int) want_af);
+        hud_fast_dirty = 1;
+    }
+#endif
+
+    /* 3. Shooting mode enforcement: only Av and M are supported.
+     * Use non-blocking prop_request_change(PROP_SHOOTING_MODE) instead of blocking
+     * set_shooting_mode() so filmroll_task NEVER stalls on repeated Q.MENU Av/M toggles! */
+    static int last_mode_try = 0;
+    if (!film_movie_mode() && (shoot_mode_due || (shooting_mode != SHOOTMODE_AV && shooting_mode != SHOOTMODE_M)))
+    {
+        int want = shoot_mode_pref ? SHOOTMODE_M : SHOOTMODE_AV;
+        int creative = (shooting_mode == SHOOTMODE_AV || shooting_mode == SHOOTMODE_M ||
+                        shooting_mode == SHOOTMODE_TV || shooting_mode == SHOOTMODE_P);
+        if (creative && shooting_mode != want &&
+            ((shoot_mode_urgent && now - shoot_mode_fire_ms >= 0) || now - last_mode_try > 1500))
+        {
+            shoot_mode_urgent = 0;
+            last_mode_try = now;
+            shoot_mode_last_ms = now;
+#ifdef PROP_SHOOTING_MODE
+            prop_request_change(PROP_SHOOTING_MODE, &want, 4);
+#else
+            set_shooting_mode(want);
+#endif
+            hud_fast_dirty = 1;
+        }
+        if (!creative || shooting_mode == want)
+        {
+            shoot_mode_due = 0;
+            shoot_mode_urgent = 0;
+        }
+    }
+
+    /* 4. Single-Point AF sync: if Canon is in Face+Tracking (2) or Multi (3),
+     * switch to FlexiZone-Single (1) so single-point AF box drives autofocus. */
+    static int af_sys_tries = 0, last_af_sys_try = 0;
+    if (!is_manual_focus() && (lv_af_system == 2 || lv_af_system == 3) &&
+        af_sys_tries < 3 && now - last_af_sys_try > 2000)
+    {
+        af_sys_tries++;
+        last_af_sys_try = now;
+        int single = 1;
+        prop_request_change(PROP_LIVE_VIEW_AF_SYSTEM, &single, 4);
+        dbg("af: lv_af_system was %d, requested FlexiZone-Single (1) (try %d)", lv_af_system, af_sys_tries);
+    }
+#endif
+}
+
+/* Fast 2D 1-pixel Laplacian high-pass YUV luma focus peaking (~5-8 ms/frame on 3x3 grid).
+ * |2*Yc - Yl - Yr| + |2*Yc - Yu - Yd| cancels linear blur gradients to 0 and highlights
+ * ONLY truly crisp, in-focus micro-contrast edges, with adjustable edge thickness (1x1/2x2/3x3).
+ * Modes: 0 = Off, 1 = MF (pure MF or turning focus ring in AF+MF), 2 = Always.
+ * Colours: 0 = Red, 1 = Yellow, 2 = Green, 3 = White. Sens: 0 = Low, 1 = Med, 2 = High.
+ * Width:   0 = Thin (1px), 1 = Medium (2x2), 2 = Thick (3x3). */
+static void peaking_clear_rect(uint8_t *bv, int y0, int y1, uint8_t c1, uint8_t c2)
+{
+    for (int y = y0; y < y1; y++)
+    {
+        uint8_t *row = bv + y * BMPPITCH;
+        for (int x = 6; x < 716; x++)
+            if (row[x] == c1 || row[x] == c2) row[x] = 0;
+    }
+}
+
+static void peaking_step(int now)
+{
+    static int last_fdist = -1, last_max_y = 435;
+    static int adapt_thr = 34, last_sens = -1, last_width = -1;
+    static uint8_t last_pcol = 0;
+    int fdist = lens_info.focus_dist;
+    if (last_fdist >= 0 && fdist != last_fdist && lv_focus_status != 3)
+        mf_ring_until = now + 2500;
+    last_fdist = fdist;
+    if (get_halfshutter_pressed() || lv_focus_status == 3)
+        return;
+
+    int active = (!ui_running && !canon_menu_allowed && !ml_shutdown_requested &&
+                  !wake_from_sleep && job_state_ready_to_take_pic() &&
+                  DISPLAY_IS_ON && lv && display_idle() && !film_movie_mode());
+    int want = 0;
+    if (active && peaking_mode == 2)
+        want = 1;
+    else if (active && peaking_mode == 1)
+    {
+        if (is_manual_focus() || focus_mode_pref == 1)
+            want = 1;
+        else if (focus_mode_pref == 2 && lv_focus_status != 3 && now - mf_ring_until < 0)
+            want = 1;
+    }
+
+    uint8_t *bv = bmp_vram();
+    if (!bv) return;
+    int sens = COERCE(peaking_sens, 0, 2);
+    int pw = COERCE(peaking_width, 0, 2) + 1;   /* 1 = 1x1, 2 = 2x2, 3 = 3x3 */
+    /* Magic Lantern-style adaptive percentile threshold with noise floor:
+     * targets ~0.9% / 2.0% / 3.7% sharpest pixels (~28k 3x3 samples) so in-focus edges
+     * stand out clearly while blurry out-of-focus gradients stay clean. */
+    static const int floor_tbl[3] = { 36, 24, 16 };
+    static const int target_hits_tbl[3] = { 260, 560, 1050 };
+    if (sens != last_sens)
+    {
+        adapt_thr = floor_tbl[sens] + 10;
+        last_sens = sens;
+    }
+    int thresh = adapt_thr;
+    uint8_t pcol = (peaking_color == 1) ? hud_pal.yellow
+                 : (peaking_color == 2) ? hud_pal.green
+                 : (peaking_color == 3) ? hud_pal.white
+                 : hud_pal.red;
+
+    if (!want)
+    {
+        if (peaking_drawn)
+        {
+            uint8_t old_c = last_pcol ? last_pcol : pcol;
+            peaking_drawn = 0;
+            peaking_clear_rect(bv, 45, 438, old_c, pcol);
+            hud_dirty = 1;
+        }
+        return;
+    }
+
+    struct vram_info *lv_v = get_yuv422_vram();
+    if (!lv_v || !lv_v->vram || lv_v->width < 320 || lv_v->height < 240) return;
+    const uint8_t *yuv = lv_v->vram;
+    int lw = lv_v->width, lh = lv_v->height, lp = lv_v->pitch;
+    int max_x = (roll_loaded && hud_style == FOS_HUD_CLASSIC) ? 648 : 711;
+    int max_y = qmenu_open ? 348 : (roll_loaded && hud_style == FOS_HUD_CLASSIC ? 429 : 435);
+    uint8_t old_c = last_pcol ? last_pcol : pcol;
+
+    /* If peaking shrank (e.g. Q.MENU opened) or thickness got thinner, wipe stale sub-pixels */
+    if (peaking_drawn && (max_y < last_max_y || pw < last_width))
+    {
+        int y_wipe0 = (pw < last_width) ? 45 : max_y;
+        int y_wipe1 = (last_max_y + 3 <= 438) ? (last_max_y + 3) : 438;
+        peaking_clear_rect(bv, y_wipe0, y_wipe1, old_c, pcol);
+    }
+
+    /* Protect single-point AF box rect so same-color peaking never punches holes in it */
+    int afx = af_box_x, afy = af_box_y;
+    af_box_clamp(&afx, &afy);
+    int afsz = COERCE(af_box_size, 0, 4);
+    int af_x0 = afx - af_box_w_px[afsz] / 2 - 14;
+    int af_x1 = afx + af_box_w_px[afsz] / 2 + 14;
+    int af_y0 = afy - af_box_h_px[afsz] / 2 - 14;
+    int af_y1 = afy + af_box_h_px[afsz] / 2 + 14;
+
+    /* 3x3 grid + fixed-point stepping: ~2.3x less uncached DMA bus traffic = smooth panning */
+    int dx_fp = (3 * lw << 10) / 720;
+    int x0_fp = (6 * lw << 10) / 720;
+    int lx_max = lw - 2;
+    int hits = 0;
+    for (int y = 45; y < max_y; y += 3)
+    {
+        int ly = (y * lh) / 480;
+        if (ly < 1) ly = 1;
+        if (ly > lh - 2) ly = lh - 2;
+        const uint8_t *yr = yuv + ly * lp;
+        const uint8_t *yu = yuv + (ly - 1) * lp;
+        const uint8_t *yd = yuv + (ly + 1) * lp;
+        uint8_t *br0 = bv + y * BMPPITCH;
+        uint8_t *br1 = (pw >= 2) ? (br0 + BMPPITCH) : 0;
+        uint8_t *br2 = (pw >= 3) ? (br1 + BMPPITCH) : 0;
+        int lx_fp = x0_fp;
+        for (int x = 6; x < max_x; x += 3, lx_fp += dx_fp)
+        {
+            if (y + 2 >= af_y0 && y <= af_y1 && x + 2 >= af_x0 && x <= af_x1) continue;
+            uint8_t cur = br0[x];
+            if (cur != 0 && cur != pcol && cur != old_c) continue;  /* preserve HUD/AF/Q.MENU */
+            int lx = lx_fp >> 10;
+            if (lx < 1) lx = 1;
+            else if (lx > lx_max) lx = lx_max;
+            int lx2 = lx << 1;
+            int yc2 = ((int) yr[lx2 + 1]) << 1;
+            int lap_x = yc2 - (int) yr[lx2 - 1] - (int) yr[lx2 + 3];
+            int lap_y = yc2 - (int) yu[lx2 + 1] - (int) yd[lx2 + 1];
+            int edge = (lap_x < 0 ? -lap_x : lap_x) + (lap_y < 0 ? -lap_y : lap_y);
+            uint8_t val = (edge >= thresh) ? pcol : 0;
+            if (val) hits++;
+            br0[x] = val;
+            if (pw >= 2)
+            {
+                if (br0[x + 1] == 0 || br0[x + 1] == pcol || br0[x + 1] == old_c) br0[x + 1] = val;
+                if (br1[x]     == 0 || br1[x]     == pcol || br1[x]     == old_c) br1[x]     = val;
+                if (br1[x + 1] == 0 || br1[x + 1] == pcol || br1[x + 1] == old_c) br1[x + 1] = val;
+                if (pw >= 3)
+                {
+                    if (br0[x + 2] == 0 || br0[x + 2] == pcol || br0[x + 2] == old_c) br0[x + 2] = val;
+                    if (br1[x + 2] == 0 || br1[x + 2] == pcol || br1[x + 2] == old_c) br1[x + 2] = val;
+                    if (br2[x]     == 0 || br2[x]     == pcol || br2[x]     == old_c) br2[x]     = val;
+                    if (br2[x + 1] == 0 || br2[x + 1] == pcol || br2[x + 1] == old_c) br2[x + 1] = val;
+                    if (br2[x + 2] == 0 || br2[x + 2] == pcol || br2[x + 2] == old_c) br2[x + 2] = val;
+                }
+            }
+        }
+    }
+    int target = target_hits_tbl[sens];
+    if (hits > (target * 5) / 4)
+        adapt_thr = MIN(adapt_thr + (hits > target * 2 ? 6 : 2), 220);
+    else if (hits < (target * 3) / 4)
+        adapt_thr = MAX(adapt_thr - 2, floor_tbl[sens]);
+
+    last_pcol = pcol;
+    last_max_y = max_y;
+    last_width = pw;
+    peaking_drawn = 1;
+}
+
+/* Film ISO mode (FS_ISO_LOCK): 0 = Free, 1 = Locked to film's speed, 2 = Camera Auto ISO. */
 static void iso_lock_step()
 {
 #ifdef CONFIG_PROP_REQUEST_CHANGE
     static int wait_until = 0, logged = 0;
-    if (!iso_lock || !roll_loaded || ROLL_FINISHED || ui_running) return;
+    if (ui_running || canon_menu_allowed || film_movie_mode()) return;
+    if (iso_lock == 0) { iso_mode_due = 0; return; }
+    if (get_halfshutter_pressed() || !job_state_ready_to_take_pic()) return;
+    int now = get_ms_clock();
+    if (iso_lock == 2)
+    {
+        if (lens_info.raw_iso == 0) { iso_mode_due = 0; wait_until = now + 1000; return; }
+        if (!iso_mode_due && now - wait_until < 0) return;
+        iso_mode_due = 0;
+        if (logged++ < 20) dbg("iso auto: raw ISO %d -> 0 (Auto)", lens_info.raw_iso);
+        lens_set_rawiso(0);
+        hud_fast_dirty = 1;
+        wait_until = now + 1000;
+        return;
+    }
+    if (!roll_loaded || ROLL_FINISHED) { iso_mode_due = 0; return; }
     const struct fos_film *f = &fos_films[COERCE(roll_film, 0, fos_nfilms - 1)];
-    int want = iso_to_raw(f->iso), now = get_ms_clock();
-    if (lens_info.raw_iso == want) { wait_until = now + 1000; return; }
-    if (now - wait_until < 0 || film_movie_mode() || get_halfshutter_pressed() || !job_state_ready_to_take_pic()) return;
+    int want = iso_to_raw(f->iso);
+    if (lens_info.raw_iso == want) { iso_mode_due = 0; wait_until = now + 1000; return; }
+    if (!iso_mode_due && now - wait_until < 0) return;
+    iso_mode_due = 0;
     if (logged++ < 20) dbg("iso lock: raw ISO %d, back to the film's %d (raw %d)", lens_info.raw_iso, f->iso, want);
     lens_set_rawiso(want);
-    NotifyBox(2000, "ISO locked to the film: %d", f->box_iso);
+    hud_set_banner("ISO LOCKED TO FILM", 1500);
     wait_until = now + 1000;
 #endif
 }
@@ -2667,28 +5345,92 @@ static void af_method_log()
  * then frame logging and the HUD. */
 static void filmroll_task()
 {
-    while (!ml_started)
+    while (!ml_started && !ml_shutdown_requested)
         msleep(100);
+    if (ml_shutdown_requested)
+    {
+        filmroll_shutdown_cleanup();
+        return;
+    }
     dbg("main: started");
 
     load_fonts();
     fos_ui_lang();
+    filmroll_boot_stage = 2;
     load_films();
+    filmroll_boot_stage = 3;
     dbg("read: %s", card_buffer() ? "card buffer ready" : "no card buffer: the darkroom can't read the card");
     screen_dim_recover();
     startup_task();
     film_capture_check();
 
     int last_alive = 0;
+    int last_af_res = -2, last_af_seq = 0, last_fc = -1, last_lfs = -1, last_half = -1;
+    int prev_disp_on = DISPLAY_IS_ON ? 1 : 0, disp_off_since = 0, disp_woke_ms = 0;
     TASK_LOOP
     {
         poll_frames();
+#if defined(CONFIG_EOSM) && defined(GMT_GUICMD_PRESS_BUTTON_SOMETHING)
+        if (pending_rec54_ms)
+        {
+            int now54 = get_ms_clock();
+            if (get_halfshutter_pressed() || ml_shutdown_requested || canon_menu_allowed ||
+                wake_from_sleep || now54 - rec54_ignore_until < 0 ||
+                !DISPLAY_IS_ON || !job_state_ready_to_take_pic())
+            {
+                pending_rec54_ms = 0;
+            }
+            else if (now54 - pending_rec54_ms >= 55)
+            {
+                int was_ui = pending_rec54_ui;
+                pending_rec54_ms = 0;
+                if (!was_ui && !ui_running && lv && display_idle())
+                {
+                    dbg("rec: standalone 0x54 -> Film Shelf");
+                    af_adjust_mode = 0;
+                    qmenu_open = 0;
+                    open_ui(FOS_OPEN_SHELF);
+                }
+                else if (was_ui && ui_running && !ui_is_lens_wait)
+                {
+                    dbg("rec: standalone 0x54 -> smooth fade exit UI");
+                    keyq_push(FK_LEAVE);
+                }
+            }
+        }
+#endif
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+        eosm_icu_keys_step();
+#endif
+
+        /* Fast-path HUD refresh BEFORE camera_ctrl_step(): repaints Q.MENU Av/M
+         * and AF lock in <15 ms BEFORE blocking calls like set_shooting_mode()! */
+        int cur_af_res = filmroll_lv_af_result;
+        int cur_af_seq = filmroll_lv_af_seq;
+        int cur_fc = FOCUS_CONFIRMATION;
+        int cur_lfs = lv_focus_status;
+        int cur_half = get_halfshutter_pressed();
+        int af_changed = (cur_af_res != last_af_res) || (cur_af_seq != last_af_seq) ||
+                         (cur_fc != last_fc) || (cur_lfs != last_lfs) || (cur_half != last_half);
+        if (af_changed)
+        {
+            last_af_res = cur_af_res;
+            last_af_seq = cur_af_seq;
+            last_fc = cur_fc;
+            last_lfs = cur_lfs;
+            last_half = cur_half;
+        }
+        int fast_hud_tick = hud_fast_dirty;
+        if (hud_dirty || hud_fast_dirty || af_changed)
+            hud_step();
+
+        camera_ctrl_step();
 
         /* the roll has just been finished: once the camera is quiet, ask
          * whether to develop it now or load a new one first */
         if (end_due && get_ms_clock() > end_due && ROLL_FINISHED)
         {
-            if (!ui_running && shooting_screen() && !get_halfshutter_pressed() && job_state_ready_to_take_pic())
+            if (!ui_running && !canon_menu_allowed && shooting_screen() && !get_halfshutter_pressed() && job_state_ready_to_take_pic())
             {
                 end_due = 0;
                 dbg("roll %03d finished: asking", roll_number);
@@ -2696,29 +5438,155 @@ static void filmroll_task()
             }
         }
         else if (end_due && !ROLL_FINISHED) end_due = 0;
-        if (k % 2 == 0)
+
+        /* Auto-sleep detection & wake recovery:
+         * Taking a photo blanks DISPLAY_IS_ON for ~200-500 ms during shutter exposure,
+         * which MUST NEVER trigger sleep/wake recovery (calling SetGUIRequestMode during
+         * photo write deadlocks Canon!). Only treat LCD-off as true auto-sleep after
+         * >= 2500 ms continuous off with no recent shot and camera ready. */
+        int cur_disp_on = DISPLAY_IS_ON ? 1 : 0;
+        int dnow = get_ms_clock();
+        if (!cur_disp_on)
         {
-            hud_step();                     /* every 100 ms */
-            flip_step(0);
-            expsim_step();
-            flash_step();
-            iso_lock_step();
-            af_method_log();
+            if (prev_disp_on)
+            {
+                prev_disp_on = 0;
+                disp_off_since = dnow ? dnow : 1;
+            }
+            if (!wake_from_sleep && disp_off_since && (dnow - disp_off_since >= 2500) &&
+                !get_halfshutter_pressed() && job_state_ready_to_take_pic() &&
+                (dnow - last_shot_ms > 3000))
+            {
+                wake_from_sleep = 1;
+                pending_rec54_ms = 0;
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+                eosm_icu_keys_release(0, dnow);
+#endif
+                /* Release Canon's front buffer while sleeping so Canon's native
+                 * wake-up state machine never stalls waiting on our overlay lock. */
+                if (!ui_running && !canon_menu_allowed)
+                    canon_gui_enable_front_buffer(1);
+                dbg("sleep: true auto-sleep detected (off >=2500ms), released ICU + front buffer");
+            }
         }
+        else
+        {
+            if (!prev_disp_on)
+            {
+                prev_disp_on = 1;
+                disp_off_since = 0;
+                disp_woke_ms = dnow;
+                if (wake_from_sleep)
+                {
+                    pending_rec54_ms = 0;
+                    rec54_ignore_until = dnow + 1500;
+                }
+                else if (!ui_running && !canon_menu_allowed && !ml_shutdown_requested)
+                {
+                    /* Short blackout (e.g. after taking a photo): keep BMP hidden until
+                     * hud_step() finishes re-holding & redrawing off-screen. */
+                    if (shot_bmp_hidden) bmp_off();
+                    hud_all_stale();
+                    hud_dirty = 1;
+                }
+            }
+            if (wake_from_sleep && !ui_running && !canon_menu_allowed && !ml_shutdown_requested &&
+                !get_halfshutter_pressed() && job_state_ready_to_take_pic() &&
+                dnow - disp_woke_ms >= 350)
+            {
+                dbg("wake: post-sleep check (lv=%d paused=%d idle=%d gui=%d gs=%d)",
+                    lv, lv_paused, display_idle(), CURRENT_GUI_MODE, gui_state);
+                if (!lv || lv_paused || !display_idle() || CURRENT_GUI_MODE != 0)
+                {
+                    if (lv_paused) { ResumeLiveView(); lv_paused = 0; }
+                    if (!lv) force_liveview();
+                    if (CURRENT_GUI_MODE != 0) SetGUIRequestMode(0);
+                    msleep(120);
+                    if (!lv || !display_idle())
+                    {
+                        dbg("wake: still paused after gentle nudge, cycling ML_MENU -> 0");
+                        palette_black();
+                        canon_gui_disable_front_buffer();
+                        fill_both_vram_black();
+                        if (DISPLAY_IS_ON) bmp_on();
+                        SetGUIRequestMode(GUIMODE_ML_MENU);
+                        for (int wi = 0; wi < 40 && CURRENT_GUI_MODE != GUIMODE_ML_MENU; wi++)
+                            msleep(5);
+                        msleep(20);
+                        bmp_off();
+                        SetGUIRequestMode(0);
+                        for (int wi = 0; wi < 30 && CURRENT_GUI_MODE != 0; wi++)
+                            msleep(10);
+                        msleep(30);
+                    }
+                }
+                if (!DISPLAY_IS_ON && !ml_shutdown_requested)
+                {
+                    fake_simple_button(MLEV_TURN_ON_DISPLAY);
+                    for (int wi = 0; wi < 15 && !DISPLAY_IS_ON; wi++)
+                        msleep(10);
+                }
+                int wdone = get_ms_clock();
+                pending_rec54_ms = 0;
+                rec54_ignore_until = wdone + 800;
+#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
+                icu_unlock_after_ms = wdone + 250;
+#endif
+                wake_from_sleep = 0;
+                if (lens_retracted_now())
+                {
+                    dbg("wake: collapsible lens retracted, opening M-Film lens prompt");
+                    open_ui(FOS_OPEN_LENS);
+                }
+                else
+                {
+                    canon_gui_disable_front_buffer();
+                    palette_canon();
+                    clrscr();
+                    hud_all_stale();
+                    hud_dirty = 1;
+                    hud_step();
+                    if (DISPLAY_IS_ON) bmp_on();
+                }
+            }
+        }
+
+        if (canon_menu_allowed || (!ui_running && (CURRENT_GUI_MODE != 0 || (lv && (!display_idle() || lens_retract_icu_detected || filmroll_is_lv_err_dialog())))))
+            canon_guard_step();
+
+        if (!hud_dirty && !hud_fast_dirty && !hud_stale && af_sentinel_check_and_mark())
+            hud_stale = 1;
+
+        if (hud_dirty || hud_fast_dirty || hud_stale || shot_bmp_hidden || (k % 5 == 0))
+            hud_step();
 #if !FOS_LV_ONLY
         else if (plate_overdrawn())
             hud_step();                     /* Canon drew over the plate: at once */
 #endif
+        if (!fast_hud_tick)
+            peaking_step(get_ms_clock());
 
-        int now = get_ms_clock();
-        if (now - last_alive > 60000)
+        if (k % 5 == 0)
         {
-            dbg("main: alive, roll %d loaded %d shot %d/%d file %d",
-                roll_number, roll_loaded, frames_shot, roll_exposures, last_file_number);
-            last_alive = now;
+            canon_guard_step();
+            flip_step(0);
+            expsim_step();
+            flash_step();
+            iso_lock_step();
+            int now = get_ms_clock();
+            low_batt_step(now);
+            key_trace_flush(now);
+            if (now - last_alive > 60000)
+            {
+                dbg("main: alive, roll %d loaded %d shot %d/%d file %d",
+                    roll_number, roll_loaded, frames_shot, roll_exposures, last_file_number);
+                last_alive = now;
+            }
         }
-        msleep(50);
+        msleep((canon_menu_allowed && canon_menu_exiting) ? 1 : 15);
     }
+    if (ml_shutdown_requested)
+        filmroll_shutdown_cleanup();
 }
 
 #ifndef MODULE

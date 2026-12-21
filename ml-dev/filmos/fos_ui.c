@@ -36,10 +36,10 @@ static int leave_t;
 static int quit;
 static int boot_then_leave;
 
-/* opening: the shutter closes over LiveView, then opens on us */
+/* opening / leaving: smooth 180 ms fade through black (matches Prints photo switching) */
 static int enter_t;
-#define ENTER_LEN 420
-#define LEAVE_LEN 380
+#define ENTER_LEN 140
+#define LEAVE_LEN 140
 
 /* the toast */
 static char toast_msg[240];
@@ -597,6 +597,117 @@ static void boot_draw(int t)
     ui_damage_all();
 }
 
+/* ---------------------------------------------------------------- lens extend prompt */
+
+static int lens_t;
+static int lens_unlock_t;
+
+static void lens_draw_arc(int cx8, int cy8, int r, int a0, int sweep, fcol col, int alpha)
+{
+    const int segs = 10;
+    int px = cx8 + fos_cos(a0) * r / 16;
+    int py = cy8 + fos_sin(a0) * r / 16;
+    for (int i = 1; i <= segs; i++)
+    {
+        int a = a0 + (sweep * i) / segs;
+        int nx = cx8 + fos_cos(a) * r / 16;
+        int ny = cy8 + fos_sin(a) * r / 16;
+        fos_line(cv, px, py, nx, ny, 2 * 256, col, alpha);
+        px = nx;
+        py = ny;
+    }
+    /* sleek chevron arrowhead at leading tip (supports CW & CCW sweep) */
+    int tip_a = a0 + sweep;
+    int tx = px, ty = py;
+    int tan_a = tip_a + (sweep >= 0 ? 16384 : -16384);
+    int back_l = tan_a + 32768 - 6200;
+    int back_r = tan_a + 32768 + 6200;
+    fos_line(cv, tx, ty, tx + fos_cos(back_l) * 8 / 16, ty + fos_sin(back_l) * 8 / 16, 2 * 256, col, alpha);
+    fos_line(cv, tx, ty, tx + fos_cos(back_r) * 8 / 16, ty + fos_sin(back_r) * 8 / 16, 2 * 256, col, alpha);
+}
+
+static void lens_enter()
+{
+    lens_t = 0;
+    lens_unlock_t = -1;
+    /* Solid C_BG backdrop (single palette index, swapped with Canon COLOR_BLACK=2
+     * by the EOS M port) instead of ui_bg_plain()'s top-center radial gradient
+     * whose indices 5/6/7 map to bright green in Canon's default palette on power-off. */
+    memset(ui_bg, fos_ix(C_BG), FOS_W * FOS_H);
+    ui_to_bg(1);
+    ui_status_bar("LENS");
+    fos_fill(cv, 24, STATUS_H, FOS_W - 48, 1, C_LINE);
+    fos_text_c(cv, &fos_font_lg, 360, 304, "EXTEND LENS", C_TEXT, OPAQUE, 48);
+    fos_text_c(cv, &fos_font_sm, 360, 336, "Rotate the lens barrel to the shooting position", C_TEXT2, OPAQUE, 0);
+    const char *lname = fos_port_lens_name();
+    if (lname && lname[0] && strcmp(lname, "Lens") != 0)
+    {
+        int w = fos_text_w(&fos_font_xs, lname, 16) + 34;
+        if (w > FOS_W - 80) w = FOS_W - 80;
+        int lx = 360 - w / 2;
+        fos_rrect(cv, lx, 358, w, 24, 12, C_PANEL, OPAQUE);
+        fos_rrect_line(cv, lx, 358, w, 24, 12, 1, C_LINE, OPAQUE);
+        fos_disc(cv, (lx + 12) * 256, 370 * 256, 3 * 256, C_ACCENT, OPAQUE);
+        fos_text(cv, &fos_font_xs, lx + 22, 375, lname, C_TEXT3, OPAQUE, 16);
+    }
+    fos_text_c(cv, &fos_font_xs, 360, HINTS_Y + 23, "VIEWFINDER WILL OPEN AUTOMATICALLY", C_TEXT3, OPAQUE, 32);
+    ui_to_bg(0);
+    memcpy(cv->px, ui_bg, FOS_W * FOS_H);
+    ui_damage_all();
+}
+
+static int lens_update(int dt)
+{
+    lens_t += dt;
+    if (lens_unlock_t < 0)
+    {
+        if (fos_port_lens_ready())
+            lens_unlock_t = 0;
+    }
+    else
+    {
+        lens_unlock_t += dt;
+        if (lens_unlock_t >= 110 && !leaving)
+            ui_leave();
+    }
+    ui_damage(102, 270);
+    return 1;
+}
+
+static void lens_draw()
+{
+    if (ui_clobbered)
+    {
+        memcpy(cv->px, ui_bg, FOS_W * FOS_H);
+        ui_clobbered = 0;
+        ui_damage_all();
+    }
+    else
+    {
+        ui_bg_restore(272, 102, 176, 168);
+    }
+    int cx = 360, cy = 186;
+    if (lens_unlock_t < 0)
+    {
+        int wave = fos_sin((lens_t * 24) & 65535);
+        int open = 340 + ((wave + 4096) * 260) / 8192;
+        int angle = 2200 - (lens_t * 10);
+        ui_aperture(cx, cy, 48, open, angle);
+        int arc_a = (-(lens_t * 22)) & 65535;
+        int alpha = 165 + ((wave + 4096) * 80) / 8192;
+        lens_draw_arc(cx * 256 + 128, cy * 256 + 128, 66, arc_a, -11500, C_ACCENT, alpha);
+        lens_draw_arc(cx * 256 + 128, cy * 256 + 128, 66, arc_a + 32768, -11500, C_ACCENT, alpha);
+    }
+    else
+    {
+        float e = ease_out(clampf(lens_unlock_t / 110.0f, 0.0f, 1.0f));
+        int open = 480 + (int) (e * 2100);
+        int angle = 2200 - (lens_t * 10) - (int) (e * 6000);
+        ui_aperture(cx, cy, 48, open, angle);
+        fos_disc(cv, cx * 256, cy * 256, (int) (open * 48 / 4096) * 200, C_ACCENT, (int) (e * 130));
+    }
+}
+
 /* ---------------------------------------------------------------- navigation */
 
 void ui_go(int to, int arg, int how)
@@ -649,8 +760,19 @@ int ui_from()
 void ui_leave()
 {
     if (leaving) return;
+    if (!fos_port_get(FS_FADE))
+    {
+        quit = 1;
+        return;
+    }
     leaving = 1;
     leave_t = 0;
+}
+
+void ui_leave_instant()
+{
+    leaving = 0;
+    quit = 1;
 }
 
 /* ---------------------------------------------------------------- the loop */
@@ -687,6 +809,7 @@ static int screen_update(int dt)
         case SCR_DARK:  return dark_update(dt);
         case SCR_DEVELOP: return develop_update(dt);
         case SCR_PRINTS: return prints_update(dt);
+        case SCR_LENS:  return lens_update(dt);
     }
     return 0;
 }
@@ -702,6 +825,7 @@ static void screen_draw()
         case SCR_DARK:  dark_draw();  break;
         case SCR_DEVELOP: develop_draw(); break;
         case SCR_PRINTS: prints_draw(); break;
+        case SCR_LENS:  lens_draw();  break;
     }
 }
 
@@ -847,15 +971,19 @@ void fos_ui_run(int open)
     screen_from = SCR_NONE;
     enter_t = 0;
 
-    /* what is under the shutter while it closes: LiveView */
-    memset(buf_cv, IX_CLEAR, FOS_W * FOS_H);
+    /* start from opaque black so palette fade-in matches Prints photo switching */
+    memset(buf_cv, fos_ix(FC(RAMP_GRAY, 0)), FOS_W * FOS_H);
     ui_clobbered = 1;
     cv_on_screen = 0;
-    fos_port_palette();
+    int do_fade = fos_port_get(FS_FADE) != 0;
 
     boot_then_leave = open == FOS_OPEN_BOOT_LV;
     if (open == FOS_OPEN_BOOT || open == FOS_OPEN_BOOT_LV)
-        screen = SCR_BOOT, enter_t = ENTER_LEN;
+    {
+        screen = SCR_BOOT;
+        enter_t = ENTER_LEN;
+        fos_port_palette();
+    }
     else
     {
         switch (open)
@@ -864,7 +992,24 @@ void fos_ui_run(int open)
             case FOS_OPEN_PRINTS:   screen = SCR_PRINTS; prints_enter(PRINTS_ALONE); break;
             case FOS_OPEN_END:      screen = SCR_ROLL; roll_enter(1); break;
             case FOS_OPEN_DARKROOM: screen = SCR_DARK; dark_enter(0); break;
+            case FOS_OPEN_LENS:     screen = SCR_LENS; lens_enter(); break;
             default:                screen = SCR_SHELF; shelf_enter(0); break;
+        }
+        if (open == FOS_OPEN_PRINTS && prints_waiting())
+        {
+            /* Prints runs its own 180 ms PV_IN fade-in from black immediately */
+            enter_t = ENTER_LEN;
+            fos_port_fade(0);
+        }
+        else if (do_fade)
+        {
+            enter_t = 0;
+            fos_port_fade(0);
+        }
+        else
+        {
+            enter_t = ENTER_LEN;
+            fos_port_palette();
         }
     }
     tr_t = tr_len = 0;
@@ -892,6 +1037,11 @@ void fos_ui_run(int open)
         int k;
         while ((k = fos_port_key()) != FK_NONE)
         {
+            if (k == FK_LEAVE)
+            {
+                ui_leave();
+                continue;
+            }
             if (k & FK_RELEASE)
             {
                 if ((k & 0xFF) == held_key) held_key = 0;
@@ -936,40 +1086,35 @@ void fos_ui_run(int open)
         int painted_first = ui_paint_ms;    /* labels painted before the drawing: the screen entered */
         if (enter_t < ENTER_LEN || leaving)
         {
-            /* the shutter: closes over LiveView, opens on us (and the
-             * reverse when leaving) */
-            int t;
-            if (leaving) { leave_t += dt; t = leave_t; }
-            else         { enter_t += dt; t = enter_t; }
-            if (screen != SCR_BOOT) screen_draw();
-            int open_k;
-            int ang = (int) (t * 9);
-            if (leaving)
+            /* Unified Prints-style 180 ms fade through black (zero shutter curtain):
+             * entering draws & presents the screen once while palette is at k = 0, then
+             * smoothly ramps palette brightness 0 -> 256; leaving ramps 256 -> 0. */
+            if (!leaving)
             {
-                float f = clampf((float) t / LEAVE_LEN, 0, 1);
-                if (f < 0.35f) open_k = (int) ((1 - ease_out(f / 0.35f)) * 4096);
-                else
+                if (!cv_on_screen)
                 {
-                    memset(buf_cv, IX_CLEAR, FOS_W * FOS_H);
-                    open_k = (int) (ease_out((f - 0.35f) / 0.65f) * 4096);
+                    if (screen != SCR_BOOT) { screen_draw(); toast_draw(); }
+                    fos_port_present(cv->px, FOS_W, 0, FOS_H);
+                    cv_on_screen = 1;
+                    go_shown = 1;
+                    if (!opened) { opened = 1; stat.open_ms = fos_port_ms() - t_open; }
                 }
-                if (t >= LEAVE_LEN) quit = 1;
+                enter_t += dt;
+                int k = fos_clamp(48 + enter_t * 208 / ENTER_LEN, 0, 256);
+                if (enter_t >= ENTER_LEN) fos_port_palette();
+                else fos_port_fade(k);
             }
             else
             {
-                float f = clampf((float) t / ENTER_LEN, 0, 1);
-                if (f < 0.4f)
+                leave_t += dt;
+                int k = fos_clamp(256 - leave_t * 256 / LEAVE_LEN, 0, 256);
+                fos_port_fade(k);
+                if (leave_t >= LEAVE_LEN)
                 {
-                    memset(buf_cv, IX_CLEAR, FOS_W * FOS_H);
-                    open_k = (int) ((1 - ease_out(f / 0.4f)) * 4096);
+                    fos_port_fade(0);
+                    quit = 1;
                 }
-                else open_k = (int) (ease_out((f - 0.4f) / 0.6f) * 4096);
             }
-            ui_iris(open_k, ang);
-            ui_clobbered = 1;
-            fos_port_present(cv->px, FOS_W, 0, FOS_H);
-            cv_on_screen = 1;
-            if (!opened) { opened = 1; stat.open_ms = fos_port_ms() - t_open; }
             dmg_y0 = FOS_H; dmg_y1 = 0;
             fos_port_sleep(frame_rest(now));
             continue;
@@ -1014,7 +1159,7 @@ void fos_ui_run(int open)
         int painted_drawing = ui_paint_ms - painted_first, painted = labels_counted();
         if (moving || in_tr)
             frame_stats(t_present - t_draw - painted_drawing, painted, fos_port_ms() - t_present);
-        fos_port_sleep(moving || in_tr ? frame_rest(now) : 40);
+        fos_port_sleep(moving || in_tr ? frame_rest(now) : 20);
     }
     if (stat.frames || stat.open_ms || stat.labels) fos_port_stat(&stat);     /* the last part second */
     if (screen == SCR_SHELF) shelf_leave();

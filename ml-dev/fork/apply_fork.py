@@ -53,18 +53,204 @@ def edit(rel, old, new, marker):
     print(f"  {rel}: patched")
 
 
-# key hook, ahead of modules so the picker owns the buttons while it is up
+# key hook: run BEFORE handle_Q_button_equiv and handle_longpress_events so EOS M's
+# ML erase_longpress (DOWN/Trash) and qset_longpress can never intercept keys, draw
+# countdown circles, or call redraw() over the M-Film viewfinder.
+# First upgrade any previously-patched checkout that had the hook after handle_zoom_overlay.
+def _move_filmroll_hook():
+    p = root / "src/gui-common.c"
+    text = p.read_text()
+    old_block = (
+        "#ifdef FEATURE_FILMROLL\n"
+        "    if (handle_filmroll_keys(event) == 0) return 0;\n"
+        "#endif\n"
+        "    if (handle_module_keys(event) == 0) return 0;\n"
+    )
+    if not UNDO and old_block in text:
+        p.write_text(text.replace(old_block, "    if (handle_module_keys(event) == 0) return 0;\n", 1))
+        print("  src/gui-common.c: moved legacy handle_filmroll_keys hook")
+_move_filmroll_hook()
+
 edit("src/gui-common.c",
-     "    if (handle_module_keys(event) == 0) return 0;\n",
+     "    /* convert Q replacement events into BGMT_Q */\n"
+     "    if (handle_Q_button_equiv(event) == 0) return 0;\n",
      "#ifdef FEATURE_FILMROLL\n"
+     "    /* film-mode fork: own all keys ahead of ML longpress/Q hooks */\n"
      "    if (handle_filmroll_keys(event) == 0) return 0;\n"
-     "#endif\n"
-     "    if (handle_module_keys(event) == 0) return 0;\n",
+     "#endif\n\n"
+     "    /* convert Q replacement events into BGMT_Q */\n"
+     "    if (handle_Q_button_equiv(event) == 0) return 0;\n",
      "handle_filmroll_keys")
 edit("src/gui-common.c",
      "#include <zebra.h>\n",
      "#include <zebra.h>\n#include <filmroll.h>\n",
      "#include <filmroll.h>")
+# Upgrade any prior filmroll_other_ev patch in src/gui-common.c to include ICU key-unlock event filtering.
+def _upgrade_other_ev():
+    p = root / "src/gui-common.c"
+    text = p.read_text()
+    old_blocks = [
+        (
+            "#ifdef FEATURE_FILMROLL\n"
+            "    if (!(event->type == 2 && event->param == GMT_LOCAL_DIALOG_REFRESH_LV) && filmroll_other_n < 16)\n"
+            "        filmroll_other_ev[filmroll_other_n++] = (((unsigned int) event->type & 0xFFu) << 24) | ((unsigned int) event->param & 0xFFFFFFu);\n"
+            "#endif\n"
+        ),
+        (
+            "#ifdef FEATURE_FILMROLL\n"
+            "    if (filmroll_icu_keys_active && event->type == 1 && event->param == 8)\n"
+            "        return 0;\n"
+            "    if (event->type == 1 && event->param == 0 && filmroll_icu_swallow_0_until &&\n"
+            "        get_ms_clock() < filmroll_icu_swallow_0_until)\n"
+            "        return 0;\n"
+            "    if (event->type != 4 && !(event->type == 2 && event->param == GMT_LOCAL_DIALOG_REFRESH_LV) && filmroll_other_n < 16)\n"
+            "        filmroll_other_ev[filmroll_other_n++] = (((unsigned int) event->type & 0xFFu) << 24) | ((unsigned int) event->param & 0xFFFFFFu);\n"
+            "#endif\n"
+        ),
+        (
+            "#ifdef FEATURE_FILMROLL\n"
+            "    if (!ml_shutdown_requested && DISPLAY_IS_ON && lv)\n"
+            "    {\n"
+            "        if (filmroll_icu_keys_active && event->type == 1 && event->param == 8)\n"
+            "            return 0;\n"
+            "        if (event->type == 1 && event->param == 0 && filmroll_icu_swallow_0_until)\n"
+            "        {\n"
+            "            int sw_until = filmroll_icu_swallow_0_until;\n"
+            "            filmroll_icu_swallow_0_until = 0;\n"
+            "            if (get_ms_clock() < sw_until)\n"
+            "                return 0;\n"
+            "        }\n"
+            "    }\n"
+            "    else if (filmroll_icu_swallow_0_until)\n"
+            "    {\n"
+            "        filmroll_icu_swallow_0_until = 0;\n"
+            "    }\n"
+            "    if (event->type != 4 && !(event->type == 2 && event->param == GMT_LOCAL_DIALOG_REFRESH_LV) && filmroll_other_n < 16)\n"
+            "        filmroll_other_ev[filmroll_other_n++] = (((unsigned int) event->type & 0xFFu) << 24) | ((unsigned int) event->param & 0xFFFFFFu);\n"
+            "#endif\n"
+        ),
+        (
+            "#ifdef FEATURE_FILMROLL\n"
+            "    if (!ml_shutdown_requested)\n"
+            "    {\n"
+            "        if (filmroll_icu_keys_active && event->type == 1 && (event->param == 8 || event->param == 0))\n"
+            "            return 0;\n"
+            "        if (event->type == 1 && event->param == 0 && filmroll_icu_swallow_0_until &&\n"
+            "            get_ms_clock() < filmroll_icu_swallow_0_until)\n"
+            "            return 0;\n"
+            "    }\n"
+            "    if (event->type != 4 && !(event->type == 2 && event->param == GMT_LOCAL_DIALOG_REFRESH_LV) && filmroll_other_n < 16)\n"
+            "        filmroll_other_ev[filmroll_other_n++] = (((unsigned int) event->type & 0xFFu) << 24) | ((unsigned int) event->param & 0xFFFFFFu);\n"
+            "#endif\n"
+        ),
+        (
+            "#ifdef FEATURE_FILMROLL\n"
+            "    if (event->type == 6 && event->param == 0)\n"
+            "        filmroll_icu_swallow_0_until = 0;\n"
+            "    if (!ml_shutdown_requested && DISPLAY_IS_ON && lv)\n"
+            "    {\n"
+            "        if (filmroll_icu_keys_active && event->type == 1 && (event->param == 8 || event->param == 0))\n"
+            "            return 0;\n"
+            "        if (event->type == 1 && event->param == 0 && filmroll_icu_swallow_0_until &&\n"
+            "            get_ms_clock() < filmroll_icu_swallow_0_until)\n"
+            "            return 0;\n"
+            "    }\n"
+            "    else if (filmroll_icu_swallow_0_until)\n"
+            "    {\n"
+            "        filmroll_icu_swallow_0_until = 0;\n"
+            "    }\n"
+            "    if (event->type != 4 && !(event->type == 2 && event->param == GMT_LOCAL_DIALOG_REFRESH_LV) && filmroll_other_n < 16)\n"
+            "        filmroll_other_ev[filmroll_other_n++] = (((unsigned int) event->type & 0xFFu) << 24) | ((unsigned int) event->param & 0xFFFFFFu);\n"
+            "#endif\n"
+        ),
+    ]
+    new_block = (
+        "#ifdef FEATURE_FILMROLL\n"
+        "    if (event->type == 6 && event->param == 0)\n"
+        "    {\n"
+        "        filmroll_icu_swallow_0_until = 0;\n"
+        "        filmroll_lv_stop_seen = 1;\n"
+        "    }\n"
+        "    if (!ml_shutdown_requested && DISPLAY_IS_ON && lv)\n"
+        "    {\n"
+        "        if (filmroll_icu_keys_active && event->type == 1 && (event->param == 8 || event->param == 0))\n"
+        "            return 0;\n"
+        "        if (event->type == 1 && event->param == 0 && filmroll_icu_swallow_0_until &&\n"
+        "            get_ms_clock() < filmroll_icu_swallow_0_until)\n"
+        "            return 0;\n"
+        "    }\n"
+        "    else if (filmroll_icu_swallow_0_until)\n"
+        "    {\n"
+        "        filmroll_icu_swallow_0_until = 0;\n"
+        "    }\n"
+        "    if (event->type != 4 && !(event->type == 2 && event->param == GMT_LOCAL_DIALOG_REFRESH_LV) && filmroll_other_n < 16)\n"
+        "        filmroll_other_ev[filmroll_other_n++] = (((unsigned int) event->type & 0xFFu) << 24) | ((unsigned int) event->param & 0xFFFFFFu);\n"
+        "#endif\n"
+    )
+    if not UNDO:
+        for ob in old_blocks:
+            if ob in text:
+                p.write_text(text.replace(ob, new_block, 1))
+                print("  src/gui-common.c: upgraded handle_other_events ICU filter")
+                break
+_upgrade_other_ev()
+
+edit("src/gui-common.c",
+     "    extern int ml_started;\n"
+     "    if (!ml_started) return 1;\n\n"
+     "#ifdef CONFIG_LVAPP_HACK\n",
+     "    extern int ml_started;\n"
+     "    if (!ml_started) return 1;\n\n"
+     "#ifdef FEATURE_FILMROLL\n"
+     "    if (event->type == 6 && event->param == 0)\n"
+     "    {\n"
+     "        filmroll_icu_swallow_0_until = 0;\n"
+     "        filmroll_lv_stop_seen = 1;\n"
+     "    }\n"
+     "    if (!ml_shutdown_requested && DISPLAY_IS_ON && lv)\n"
+     "    {\n"
+     "        if (filmroll_icu_keys_active && event->type == 1 && (event->param == 8 || event->param == 0))\n"
+     "            return 0;\n"
+     "        if (event->type == 1 && event->param == 0 && filmroll_icu_swallow_0_until &&\n"
+     "            get_ms_clock() < filmroll_icu_swallow_0_until)\n"
+     "            return 0;\n"
+     "    }\n"
+     "    else if (filmroll_icu_swallow_0_until)\n"
+     "    {\n"
+     "        filmroll_icu_swallow_0_until = 0;\n"
+     "    }\n"
+     "    if (event->type != 4 && !(event->type == 2 && event->param == GMT_LOCAL_DIALOG_REFRESH_LV) && filmroll_other_n < 16)\n"
+     "        filmroll_other_ev[filmroll_other_n++] = (((unsigned int) event->type & 0xFFu) << 24) | ((unsigned int) event->param & 0xFFFFFFu);\n"
+     "#endif\n\n"
+     "#ifdef CONFIG_LVAPP_HACK\n",
+     "filmroll_icu_keys_active")
+
+# Disable EOS M's DOWN/Trash and Q/SET long-press menu triggers in ML core when
+# FEATURE_FILMROLL is active (even while Canon menu is temporarily open).
+edit("src/menu.c",
+     "#if defined(CONFIG_EOSM)\n"
+     "static struct longpress erase_longpress = {",
+     "#if defined(CONFIG_EOSM) && !defined(FEATURE_FILMROLL)\n"
+     "static struct longpress erase_longpress = {",
+     "CONFIG_EOSM) && !defined(FEATURE_FILMROLL)")
+edit("src/menu.c",
+     "#if defined(CONFIG_EOSM)\n"
+     "    /* also trigger menu by a long press on ERASE (DOWN) */",
+     "#if defined(CONFIG_EOSM) && !defined(FEATURE_FILMROLL)\n"
+     "    /* also trigger menu by a long press on ERASE (DOWN) */",
+     "/* also trigger menu by a long press on ERASE (DOWN) */\n    if (event->param == BGMT_PRESS_DOWN)" if False else "defined(CONFIG_EOSM) && !defined(FEATURE_FILMROLL)\n    /* also trigger menu")
+edit("src/menu.c",
+     "#ifdef BGMT_Q_SET\n"
+     "static struct longpress qset_longpress = {",
+     "#if defined(BGMT_Q_SET) && !(defined(CONFIG_EOSM) && defined(FEATURE_FILMROLL))\n"
+     "static struct longpress qset_longpress = {",
+     "defined(BGMT_Q_SET) && !(defined(CONFIG_EOSM) && defined(FEATURE_FILMROLL))")
+edit("src/menu.c",
+     "#ifdef BGMT_Q_SET\n"
+     "    /* triggers Q-menu by a long press on the combined q/set button */",
+     "#if defined(BGMT_Q_SET) && !(defined(CONFIG_EOSM) && defined(FEATURE_FILMROLL))\n"
+     "    /* triggers Q-menu by a long press on the combined q/set button */",
+     "defined(BGMT_Q_SET) && !(defined(CONFIG_EOSM) && defined(FEATURE_FILMROLL))\n    /* triggers Q-menu")
 
 # ML's LiveView overlays step aside while the picker or the HUD is up
 edit("src/zebra.c",
@@ -78,6 +264,14 @@ edit("src/zebra.c",
      '#include "zebra.h"\n',
      '#include "zebra.h"\n#include "filmroll.h"\n',
      '#include "filmroll.h"')
+edit("src/zebra.c",
+     "        || gui_state != GUISTATE_IDLE\n",
+     "#if defined(CONFIG_EOSM) && defined(FEATURE_FILMROLL)\n"
+     "        || (gui_state != GUISTATE_IDLE && !(filmroll_icu_keys_active && gui_state == 6))\n"
+     "#else\n"
+     "        || gui_state != GUISTATE_IDLE\n"
+     "#endif\n",
+     "filmroll_icu_keys_active")
 
 def upgrade(rel, older, new):
     """an earlier form of an edit on a checkout patched before it changed: the new one in its place"""
@@ -217,7 +411,7 @@ def film_os_objects():
     objs = ["filmroll", "fos_gfx", "fos_film", "fos_ui", "fos_shelf", "fos_spr", "fos_pages", "fos_hud", "fos_print", "fos_lang"]
     objs += ["fos_nodark"] if NO_DARKROOM else ["fos_dark", "fos_dev", "fos_lab", "fos_looks", "fos_jpeg"]
     if CORE:
-        objs += ["corekeys"]
+        objs += ["corekeys", "filmhook"]
     return objs
 
 

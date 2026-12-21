@@ -269,7 +269,7 @@ static void home_row(int i, int selected)
             icon = ICON_SYSTEM;
             title = T("Settings");
             snprintf(sub, sizeof(sub), T("%s viewfinder " T_DOT " %s prints " T_DOT " %s"),
-                     T(hud_names[fos_port_get(FS_HUD) ? fos_clamp(fos_port_get(FS_HUD_STYLE), 0, FOS_HUD_STYLES - 1) : FOS_HUD_STYLES]),
+                     T(hud_names[fos_clamp(fos_port_get(FS_HUD_STYLE), 0, FOS_HUD_STYLES - 1)]),
                      size_letters[fos_clamp(fos_port_get(FS_SIZE), 0, FOS_SIZES - 1)], ui_realistic() ? T("Realistic") : T("Basic"));
             break;
     }
@@ -350,7 +350,7 @@ enum { IT_TOGGLE, IT_CHOICE, IT_FSTOP, IT_ACTION, IT_INFO, IT_LEVEL, IT_PAGE };
  * further in */
 enum { PAGE_LENS = PAGE_SETTINGS + 1, PAGE_ADVANCED, PAGE_SCREEN, PAGE_COUNT };
 #define ACT_SCR_RESET 100               /* handled here, not by the port */
-/* the viewfinder as one choice: the HUD's looks, then Off (FS_HUD and FS_HUD_STYLE) */
+/* the viewfinder style choice (always enabled; FS_HUD_STYLE 0..FOS_HUD_STYLES-1) */
 #define VS_FINDER     200
 
 struct item
@@ -364,13 +364,18 @@ struct item
 };
 
 /* i18n: mdb */
-static const char *const apkey_choices[] = { N_("Dial in Av"), N_("Up / Down"), N_("Menu only") };
-/* i18n: mdb */
 static const char *const start_choices[] = { N_("Off"), N_("When no film"), N_("Always") };
 /* i18n: mdb */
 static const char *const mode_choices[] = { N_("Basic"), N_("Realistic") };
 /* i18n: mdb */
-static const char *const iso_choices[] = { N_("Free"), N_("Locked") };
+static const char *const iso_choices[] = { N_("Free"), N_("Locked"), N_("Auto") };
+static const char *const shootmode_choices[] = { "Av", "M" };
+static const char *const metering_choices[] = { "Evaluative", "Partial", "Spot", "Center-wtd" };
+static const char *const focusmode_choices[] = { "AF", "MF", "AF+MF" };
+static const char *const peaking_choices[] = { N_("Off"), "MF", N_("Always") };
+static const char *const peak_color_choices[] = { "Red", "Yellow", "Green", "White" };
+static const char *const peak_sens_choices[] = { "Low", N_("Medium"), "High" };
+static const char *const peak_width_choices[] = { "Thin", N_("Medium"), "Thick" };
 /* i18n: mdb */
 static const char *const flip_choices[] = { N_("Auto"), N_("Normal"), N_("Upside down"), N_("Mirrored") };
 /* i18n: mdb */
@@ -379,12 +384,20 @@ static const char *const size_choices[] = { N_("Small"), N_("Medium"), N_("Large
 /* i18n: md sm */
 static const struct item settings_items[] =
 {
-    { N_("Viewfinder"), IT_CHOICE, VS_FINDER, hud_names, FOS_HUD_STYLES + 1, N_("What shows over LiveView while you shoot.") },
+    { N_("Viewfinder"), IT_CHOICE, VS_FINDER, hud_names, FOS_HUD_STYLES, N_("What shows over LiveView while you shoot.") },
+    { "Shooting mode", IT_CHOICE, FS_SHOOT_MODE, shootmode_choices, 2, "Av: aperture priority. M: full manual. Other modes are not supported." },
+    { "Metering mode", IT_CHOICE, FS_METERING, metering_choices, 4, "How the camera measures light across the frame." },
+    { "Focus mode", IT_CHOICE, FS_FOCUS_MODE, focusmode_choices, 3, "AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring." },
+    { "Focus peaking", IT_CHOICE, FS_PEAKING, peaking_choices, 3, "Highlight sharp edges. MF: active in MF and while turning ring in AF+MF." },
+    { "Peaking colour", IT_CHOICE, FS_PEAK_COLOR, peak_color_choices, 4, "Highlight colour for focus peaking dots in LiveView." },
+    { "Peaking sensitivity", IT_CHOICE, FS_PEAK_SENS, peak_sens_choices, 3, "Edge contrast threshold: High catches finer detail, Low shows strongest edges." },
+    { "Peaking thickness", IT_CHOICE, FS_PEAK_WIDTH, peak_width_choices, 3, "Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3)." },
+    { "Release w/o lens", IT_TOGGLE, FS_NO_LENS, 0, 0, "Canon C.Fn-7: allow shutter release with adapted manual lenses." },
     { N_("Exposure simulation"), IT_TOGGLE, FS_EXPSIM, 0, 0, N_("On: LiveView shows the exposure you'll get. Off: bright, to focus a manual lens.") },
     { N_("Print size"), IT_CHOICE, FS_SIZE, size_choices, FOS_SIZES, N_("How big the darkroom develops. Bigger prints zoom in further and take longer.") },
     { N_("Date stamp"), IT_TOGGLE, FS_STAMP, 0, 0, N_("The day it was shot in the corner of each print, like a compact's data back.") },
     { N_("Film mode"), IT_CHOICE, FS_MODE, mode_choices, 2, N_("Basic: a finished roll goes straight to the darkroom. Realistic: rewind it first.") },
-    { N_("Film ISO"), IT_CHOICE, FS_ISO_LOCK, iso_choices, 2, N_("Locked: the ISO stays at the film's while a roll is in. Free: turn it as you like.") },
+    { N_("Film ISO"), IT_CHOICE, FS_ISO_LOCK, iso_choices, 3, "Free: Left/Right adjusts ISO. Locked: film's speed. Auto: camera Auto ISO." },
     { N_("Flash"), IT_TOGGLE, FS_FLASH, 0, 0, N_("On: a flash that is raised, or on the hot shoe, fires. Off: it never does.") },
     { N_("Manual lens"), IT_PAGE, PAGE_LENS, 0, 0, N_("The aperture of an adapted lens, which the camera can't read.") },
     { N_("Advanced"), IT_PAGE, PAGE_ADVANCED, 0, 0, N_("LEDs, wind lever, start up, screen colour, the debug log.") },
@@ -400,7 +413,6 @@ static const struct item lens_items[] =
     { N_("Lens"), IT_INFO, -1, 0, 0, N_("Adapted manual lenses report no aperture: set it here.") },
     { N_("Aperture"), IT_FSTOP, FS_FSTOP, 0, 0, N_("The f-stop on the lens ring. Shown in the HUD, logged for the lab.") },
     { N_("Widest aperture"), IT_FSTOP, FS_LENS_WIDE, 0, 0, N_("Your manual lens' widest f-stop: the ring stops there.") },
-    { N_("Aperture control"), IT_CHOICE, FS_APKEYS, apkey_choices, 3, N_("How to turn the aperture ring in LiveView.") },
 };
 
 /* i18n: md sm */
@@ -410,6 +422,7 @@ static const struct item advanced_items[] =
     { N_("Focusing screen"), IT_TOGGLE, FS_FOCUS, 0, 0, N_("A split-image circle, or the rangefinder's patch (decoration only).") },
     { N_("Wind lever"), IT_TOGGLE, FS_WIND, 0, 0, N_("After each frame the viewfinder asks for SET, to wind on.") },
     { N_("Battery in the viewfinder"), IT_TOGGLE, FS_HUD_BATT, 0, 0, N_("A small battery beside the readout.") },
+    { "Battery % in viewfinder", IT_TOGGLE, FS_HUD_BATT_PCT, 0, 0, "Show approximate battery percentage (3-level: 100/30/5%) beside the icon." },
     { N_("Start screen"), IT_CHOICE, FS_STARTUP, start_choices, 3, N_("The film shelf when the camera turns on.") },
     { N_("Boot animation"), IT_TOGGLE, FS_BOOTANIM, 0, 0, N_("The aperture opening on the name at power on.") },
     { N_("Page fade"), IT_TOGGLE, FS_FADE, 0, 0, N_("A short fade between the shelf, the darkroom and the prints. Off: they change at once.") },
@@ -434,7 +447,7 @@ static const struct item screen_items[] =
 };
 
 #define NITEMS(a) ((int) (sizeof(a) / sizeof((a)[0])))
-#define P_KNOBS   14            /* one per row: more rows than any page has */
+#define P_KNOBS   26            /* one per row: more rows than any page has */
 
 static struct { const char *title; const char *sub; const struct item *items; int n; int parent; } pages[PAGE_COUNT] =   /* i18n: lg sm */
 {
@@ -447,11 +460,11 @@ static struct { const char *title; const char *sub; const struct item *items; in
 static int page, page_sel, page_top;
 static struct spring page_hl, page_scroll, knob[P_KNOBS];
 
-/* a row's value: the port's, or the viewfinder's two settings as one */
+/* a row's value: the port's, or the viewfinder style (always on) */
 static int pg_get(int setting)
 {
     if (setting == VS_FINDER)
-        return fos_port_get(FS_HUD) ? fos_clamp(fos_port_get(FS_HUD_STYLE), 0, FOS_HUD_STYLES - 1) : FOS_HUD_STYLES;
+        return fos_clamp(fos_port_get(FS_HUD_STYLE), 0, FOS_HUD_STYLES - 1);
     return fos_port_get(setting);
 }
 
@@ -462,8 +475,8 @@ static void pg_set(int setting, int v)
     if (setting == FS_LANG) lang_changed = 1;
     if (setting == VS_FINDER)
     {
-        fos_port_set(FS_HUD, v < FOS_HUD_STYLES);
-        if (v < FOS_HUD_STYLES) fos_port_set(FS_HUD_STYLE, v);
+        fos_port_set(FS_HUD, 1);
+        fos_port_set(FS_HUD_STYLE, fos_clamp(v, 0, FOS_HUD_STYLES - 1));
         return;
     }
     fos_port_set(setting, v);
@@ -857,15 +870,73 @@ static void preview_mode()
 
 static void preview_iso()
 {
-    int cx = PV_X + PV_W / 2, locked = fos_port_get(FS_ISO_LOCK) == 1;
+    int cx = PV_X + PV_W / 2, mode = fos_clamp(fos_port_get(FS_ISO_LOCK), 0, 2);
     char b[24];
-    if (ui_roll.loaded) snprintf(b, sizeof(b), "ISO %d", fos_films[fos_clamp(ui_roll.film, 0, fos_nfilms - 1)].box_iso);
-    else snprintf(b, sizeof(b), "ISO 400");
-    fos_text_c(cv, &fos_font_xl, cx, PV_Y + 100, b, locked ? C_ACCENT : C_TEXT, OPAQUE, 0);
-    fos_text_c(cv, &fos_font_xs, cx, PV_Y + 130, locked ? T("LOCKED") : T("FREE"), C_TEXT3, OPAQUE, 48);
-    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 166, locked ? T("A film has one speed: turn") : T("Loading a roll sets the film's ISO;"), C_TEXT2, OPAQUE, 0, PV_W - 16);
-    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 188, locked ? T("the dial and it comes back.") : T("the dial changes it after that."), C_TEXT2, OPAQUE, 0, PV_W - 16);
+    if (mode == 2)
+        snprintf(b, sizeof(b), "AUTO");
+    else if (ui_roll.loaded)
+        snprintf(b, sizeof(b), "ISO %d", fos_films[fos_clamp(ui_roll.film, 0, fos_nfilms - 1)].box_iso);
+    else
+        snprintf(b, sizeof(b), "ISO 400");
+    fos_text_c(cv, &fos_font_xl, cx, PV_Y + 100, b, mode ? C_ACCENT : C_TEXT, OPAQUE, 0);
+    fos_text_c(cv, &fos_font_xs, cx, PV_Y + 130, mode == 2 ? "AUTO ISO" : mode == 1 ? T("LOCKED") : T("FREE"), C_TEXT3, OPAQUE, 48);
+    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 166,
+                  mode == 2 ? "Camera selects ISO automatically" :
+                  mode == 1 ? T("A film has one speed: turn") : "Adjust ISO freely with Left / Right",
+                  C_TEXT2, OPAQUE, 0, PV_W - 16);
+    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 188,
+                  mode == 2 ? "for the current scene brightness." :
+                  mode == 1 ? T("the dial and it comes back.") : "and view it live in the finder.",
+                  C_TEXT2, OPAQUE, 0, PV_W - 16);
     preview_caption(T("FILM ISO"));
+}
+
+static void preview_shoot_mode()
+{
+    int cx = PV_X + PV_W / 2, manual = fos_port_get(FS_SHOOT_MODE) == 1;
+    fos_rrect_line(cv, cx - 44, PV_Y + 38, 88, 64, 12, 2, C_ACCENT, OPAQUE);
+    fos_text_c(cv, &fos_font_xl, cx, PV_Y + 85, manual ? "M" : "Av", C_TEXT, OPAQUE, 0);
+    fos_text_c(cv, &fos_font_xs, cx, PV_Y + 124, manual ? "MANUAL EXPOSURE" : "APERTURE PRIORITY", C_ACCENT, OPAQUE, 32);
+    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 156, "Wheel: Aperture", C_TEXT2, OPAQUE, 0, FOS_BIG(FOS_W, PV_W - 24));
+    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 178, manual ? "Up / Down: Shutter speed" : "Up / Down: Exposure comp", C_TEXT2, OPAQUE, 0, FOS_BIG(FOS_W, PV_W - 24));
+    fos_text_cfit(cv, &fos_font_xs, cx, PV_Y + 206, "SET: QUICK MENU  " T_DOT "  PHOTO MODE", C_TEXT3, OPAQUE, 16, FOS_BIG(FOS_W, PV_W - 24));
+    preview_caption("SHOOTING MODE");
+}
+
+static void preview_metering()
+{
+    int cx = PV_X + PV_W / 2, cy = PV_Y + 78;
+    int m = fos_clamp(fos_port_get(FS_METERING), 0, 3);
+    int fx = cx - 46, fy = cy - 30, fw = 92, fh = 60;
+    fos_rrect_line(cv, fx, fy, fw, fh, 8, 2, FC(RAMP_GRAY, 120), OPAQUE);
+    if (m == 0)
+    {
+        fos_ring(cv, cx * 256, cy * 256, 15 * 256, 384, C_ACCENT, OPAQUE);
+        fos_disc(cv, cx * 256, cy * 256, 5 * 256, C_ACCENT, OPAQUE);
+        fos_fill(cv, fx + 10, fy + 10, 14, 2, FC(RAMP_GRAY, 180));
+        fos_fill(cv, fx + fw - 24, fy + 10, 14, 2, FC(RAMP_GRAY, 180));
+        fos_fill(cv, fx + 10, fy + fh - 12, 14, 2, FC(RAMP_GRAY, 180));
+        fos_fill(cv, fx + fw - 24, fy + fh - 12, 14, 2, FC(RAMP_GRAY, 180));
+    }
+    else if (m == 1)
+    {
+        fos_disc(cv, cx * 256, cy * 256, 14 * 256, C_ACCENT, OPAQUE);
+    }
+    else if (m == 2)
+    {
+        fos_disc(cv, cx * 256, cy * 256, 6 * 256, C_ACCENT, OPAQUE);
+    }
+    else
+    {
+        fos_rrect_line(cv, cx - 26, cy - 16, 52, 32, 6, 2, C_ACCENT, OPAQUE);
+    }
+    static const char *const titles[4] = { "EVALUATIVE", "PARTIAL", "SPOT", "CENTER-WEIGHTED" };
+    static const char *const line1[4]  = { "Measures the whole frame", "Measures the center area", "Measures a tiny center spot", "Averages whole frame with" };
+    static const char *const line2[4]  = { "with focus-point weighting.", "for backlit subjects.", "for high-contrast scenes.", "priority on the center." };
+    fos_text_c(cv, &fos_font_xs, cx, PV_Y + 132, titles[m], C_ACCENT, OPAQUE, 32);
+    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 164, line1[m], C_TEXT2, OPAQUE, 0, FOS_BIG(FOS_W, PV_W - 20));
+    fos_text_cfit(cv, &fos_font_sm, cx, PV_Y + 186, line2[m], C_TEXT2, OPAQUE, 0, FOS_BIG(FOS_W, PV_W - 20));
+    preview_caption("METERING MODE");
 }
 
 static void preview_lens()
@@ -1213,8 +1284,10 @@ void page_draw()
         else if (st == FS_STAMP) preview_stamp();
         else if (st == FS_MODE) preview_mode();
         else if (st == FS_ISO_LOCK) preview_iso();
+        else if (st == FS_SHOOT_MODE) preview_shoot_mode();
+        else if (st == FS_METERING) preview_metering();
         else if (it->setting == -3 && it->kind == IT_INFO) preview_support();
-        else if (st == VS_FINDER || st == FS_EXPSIM || st == FS_LEDS || st == FS_FOCUS || st == FS_WIND || st == FS_HUD_BATT || st == FS_CANON_OFF)
+        else if (st == VS_FINDER || st == FS_EXPSIM || st == FS_LEDS || st == FS_FOCUS || st == FS_WIND || st == FS_HUD_BATT || st == FS_HUD_BATT_PCT || st == FS_CANON_OFF)
             preview_finder();
         else preview_about();
         *cv = save;

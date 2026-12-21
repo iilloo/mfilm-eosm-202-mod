@@ -103,6 +103,7 @@ enum
     FK_HOME,                                /* what used to open the ML menu */
     FK_DIAL_L, FK_DIAL_R,                   /* the top dial of a camera that has two: the shelves on the film shelf,
                                                the same as turning the rear one anywhere else (#17) */
+    FK_LEAVE,                               /* soft exit to LiveView with fade-out (e.g. REC from Film Shelf) */
     FK_RELEASE = 0x100,                     /* or-ed in: a press above ended */
 };
 
@@ -123,6 +124,7 @@ enum
                            enough to focus a manual lens); -1 where Magic Lantern can't set it: not shown */
     FS_HUD_STYLE,       /* the viewfinder: FOS_HUD_CLASSIC .. FOS_HUD_CLEAN */
     FS_HUD_BATT,        /* the battery on the viewfinder HUD */
+    FS_HUD_BATT_PCT,    /* approximate battery % text beside the icon */
     FS_SIZE,            /* the darkroom's prints: FOS_SIZE_S (the screen's 720 x 480), _M (a third of the sensor
                            each way), _L (half of it) */
     FS_STAMP,           /* the date in the corner of each print, as a compact camera's data back puts it */
@@ -140,6 +142,14 @@ enum
                            has no file), or a FOS_LANG_ (fos_lang.h) + 1 */
     FS_CAM_LANG,        /* read only: the language of the camera's own menu as a FOS_LANG_, -1 where the port
                            can't tell */
+    FS_SHOOT_MODE,      /* camera shooting mode: 0 = Av, 1 = M; -1 where Magic Lantern can't set it */
+    FS_METERING,        /* camera metering mode: 0 = Evaluative, 1 = Partial, 2 = Spot, 3 = Center-weighted */
+    FS_FOCUS_MODE,      /* camera focus mode: 0 = AF, 1 = MF, 2 = AF+MF */
+    FS_PEAKING,         /* focus peaking overlay: 0 = Off, 1 = MF (incl. AF+MF ring turn), 2 = Always */
+    FS_PEAK_COLOR,      /* focus peaking colour: 0 = Red, 1 = Yellow, 2 = Green, 3 = White */
+    FS_PEAK_SENS,       /* focus peaking sensitivity: 0 = Low, 1 = Medium, 2 = High */
+    FS_PEAK_WIDTH,      /* focus peaking edge width: 0 = Thin (1px), 1 = Medium (2x2), 2 = Thick (3x3) */
+    FS_NO_LENS,         /* Canon C.Fn-7: Release shutter without lens (0 = Off, 1 = On) */
     FS_COUNT
 };
 #define FOS_SCR_STEPS 6
@@ -189,7 +199,8 @@ struct fos_roll
 enum { FOS_OPEN_SHELF, FOS_OPEN_HOME, FOS_OPEN_BOOT, FOS_OPEN_BOOT_LV,
        FOS_OPEN_PRINTS,     /* PLAY: the latest prints */
        FOS_OPEN_END,        /* the roll has just been finished */
-       FOS_OPEN_DARKROOM };
+       FOS_OPEN_DARKROOM,
+       FOS_OPEN_LENS };     /* collapsible lens retracted: extend lens to unlock viewfinder */
 
 /* ---------------------------------------------------------------- the port */
 
@@ -199,6 +210,7 @@ int  fos_port_key();                        /* next key event, FK_NONE if none *
 int  fos_port_abort();                      /* leave right away (half-shutter, power off) */
 void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1);  /* rows = row y0 */
 void fos_port_palette();                    /* load fos_pal[1..254] */
+void fos_port_fade(int k);                  /* load fos_pal[1..254] scaled by k/256 (0 = black, 256 = full) */
 void *fos_port_alloc(int size);             /* big, temporary buffers */
 void fos_port_free(void *p);
 void *fos_port_keep(int size);              /* memory that stays: the chosen language's file */
@@ -227,6 +239,7 @@ void fos_port_action(int action, int a, int b);
 void fos_port_clock(char *buf, int size);   /* "14:32" */
 int  fos_port_lens_manual();
 const char *fos_port_lens_name();
+int  fos_port_lens_ready();                 /* 1 once collapsible lens is extended and viewfinder is ready */
 const char *fos_port_version();
 const char *fos_port_model();               /* "Canon EOS M": the camera it runs on */
 /* the battery, 0..100, or -1 if the camera doesn't say. *exact is 1 where the
@@ -266,15 +279,34 @@ struct fos_hud
     int focus_screen;
     const char *film;
     int iso;                    /* the film's speed (the top plate shows it) */
+    int cam_iso;                /* actual camera ISO (>0 fixed, 0 = Auto ISO) */
+    int cam_iso_auto;           /* camera Auto ISO readout when cam_iso == 0 */
+    int iso_locked;             /* 1: Film ISO is Locked */
+    int shoot_mode;             /* 0 = Av, 1 = M, -1 = unsupported/other */
+    int ae_ev8;                 /* exposure compensation in 1/8 EV (e.g. -24..+24) */
+    int af_show;                /* 1: draw real movable single-point AF box */
+    int af_x, af_y;             /* AF box center in 720x480 screen coordinates */
+    int af_size;                /* 0..4: AF box size (default 2 = M, wheel L/R in INFO mode) */
+    int af_adjust;              /* 1: INFO AF-point adjust mode active */
+    int af_state;               /* 0 = idle, 1 = focusing, 2 = locked OK, 3 = failed */
+    int no_roll;                /* 1: no roll loaded; show minimal M-Film prompt instead of Canon UI */
+    const char *banner;         /* optional temporary viewfinder banner */
     int style;                  /* FOS_HUD_* */
     int flash;                  /* something just happened (a frame, the aperture, the wind): the clean
                                    viewfinder shows its count while this is set */
     int batt, batt_exact;       /* as fos_port_battery; batt < 0: not shown */
+    int batt_pct;               /* 1: show approximate % text next to battery icon */
+    int qmenu;                  /* 1: Panasonic-style Quick Menu open over LiveView */
+    int qmenu_sel;              /* 0..6: selected Quick Menu tile */
+    int metering;               /* 0=Eval, 1=Partial, 2=Spot, 3=Center-wtd */
+    int iso_mode;               /* 0=Free, 1=Locked, 2=Auto */
+    int focus_mode;             /* 0=AF, 1=MF, 2=AF+MF */
+    int expsim;                 /* 1=ON, 0=OFF */
 };
 
 struct fos_hud_palette
 {
-    uint8_t clear, black, white, red, dark_red;
+    uint8_t clear, black, white, red, dark_red, green, yellow;
     uint8_t gray[101];          /* percent -> index */
 };
 

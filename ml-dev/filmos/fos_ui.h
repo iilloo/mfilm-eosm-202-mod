@@ -53,13 +53,14 @@ float clampf(float v, float lo, float hi);
 
 /* ---------------------------------------------------------------- navigation */
 
-enum { SCR_NONE, SCR_BOOT, SCR_SHELF, SCR_HOME, SCR_PAGE, SCR_ROLL, SCR_DARK, SCR_DEVELOP, SCR_PRINTS };
+enum { SCR_NONE, SCR_BOOT, SCR_SHELF, SCR_HOME, SCR_PAGE, SCR_ROLL, SCR_DARK, SCR_DEVELOP, SCR_PRINTS, SCR_LENS };
 /* how a screen change shows: PUSH (deeper) and POP (back) change at once; FADE dips
  * through black in 320 ms, where the Page fade setting is on */
 enum { GO_PUSH = 1, GO_POP = -1, GO_FADE = 0 };
 
 void ui_go(int screen, int arg, int how);
-void ui_leave();                    /* back to LiveView, shutter opening on it */
+void ui_leave();                    /* back to LiveView, smooth fade through black */
+void ui_leave_instant();            /* leave immediately when already faded to black */
 int  ui_from();                     /* screen we came from */
 int  ui_settled();                  /* the screen gone to has been shown; no fade, shutter or iris under way */
 
@@ -151,6 +152,7 @@ void prints_leave();
 void prints_key(int key);
 int  prints_update(int dt);
 void prints_draw();
+int  prints_waiting();              /* 1 when Prints opened straight into PV_WAIT (photo fade-in) */
 
 /* the canisters, kept while the UI is open (fos_shelf.c) */
 struct fos_can *ui_can(int film);

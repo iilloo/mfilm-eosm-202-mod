@@ -1538,9 +1538,14 @@ static void pv_go(int next)
     pv_t = 0;
 }
 
+int prints_waiting()
+{
+    return pv_state == PV_WAIT;
+}
+
 static void pv_back()
 {
-    if (pv_alone) ui_leave();
+    if (pv_alone) { fos_port_fade(0); ui_leave_instant(); }
     else if (ui_from() == SCR_DARK || ui_from() == SCR_DEVELOP)
         ui_go(SCR_DARK, pv_roll >= 0 ? rolls[pv_roll].number : 0, GO_FADE);
     else ui_go(SCR_HOME, HOME_DARK, GO_FADE);

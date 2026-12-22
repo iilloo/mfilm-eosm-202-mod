@@ -83,12 +83,11 @@ extern void CancelDateTimer();
 static CONFIG_INT("filmroll.film",      film_sel,         0);
 static CONFIG_INT("filmroll.exp",       exp_sel,          0);
 static CONFIG_INT("filmroll.hud",       hud_enabled,      1);
-static CONFIG_INT("filmroll.focus",     focus_screen,     1);
 static CONFIG_INT("filmroll.leds",      leds_on_half,     1);
 static CONFIG_INT("filmroll.wind",      wind_mode,        1);   /* 0 off, 1 reminder (2, from before 0.2: locked the shutter; a reminder now) */
 static CONFIG_INT("filmroll.playlock",  play_lock,        1);
 static CONFIG_INT("filmroll.startup",   startup_picker,   2);   /* 0 off, 1 when no film, 2 always */
-static CONFIG_INT("filmroll.bootanim",  boot_anim,        1);
+static CONFIG_INT("filmroll.low_batt_warn", low_batt_warn_en, 1);
 static CONFIG_INT("filmroll.debug",     debug_log,        1);
 static CONFIG_INT("filmroll.mode",      film_mode,        0);   /* 0 Basic, 1 Realistic (FS_MODE) */
 static CONFIG_INT("filmroll.lens_wide", lens_widest,      6);   /* index into fos_fstops: f/1.8 */
@@ -2711,14 +2710,13 @@ static int *setting_var(int s)
     {
         case FS_HUD:        return &hud_enabled;
         case FS_LEDS:       return &leds_on_half;
-        case FS_FOCUS:      return &focus_screen;
         case FS_WIND:       return &wind_mode;
         case FS_APKEYS:     return &aperture_keys;
         case FS_LENS_WIDE:  return &lens_widest;
         case FS_FSTOP:      return &manual_fstop;
         case FS_STARTUP:    return &startup_picker;
         case FS_PLAYLOCK:   return &play_lock;
-        case FS_BOOTANIM:   return &boot_anim;
+        case FS_LOW_BATT:   return &low_batt_warn_en;
         case FS_DEBUG:      return &debug_log;
         case FS_MODE:       return &film_mode;
         case FS_FILM:       return &film_sel;
@@ -2884,7 +2882,8 @@ int fos_port_get(int s)
     if (s == FS_ISO_LOCK) return COERCE(iso_lock, 0, 2);
     if (s == FS_HUD_STYLE) return COERCE(hud_style, 0, FOS_HUD_STYLES - 1);
     if (s == FS_SIZE) return COERCE(print_size, 0, FOS_SIZES - 1);
-    if (s == FS_CANON_OFF) return -1;                   /* Canon's graphics are always hidden */
+    if (s == FS_CANON_OFF || s == FS_FOCUS || s == FS_BOOTANIM) return -1;
+    if (s == FS_LOW_BATT) return low_batt_warn_en ? 1 : 0;
     if (s == FS_SHOOT_MODE) return COERCE(shoot_mode_pref, 0, 1);
     if (s == FS_METERING) return COERCE(metering_pref, 0, 3);
     if (s == FS_FOCUS_MODE) return effective_focus_mode();
@@ -3043,7 +3042,7 @@ int fos_port_lens_ready()
     if (shooting_screen() && !filmroll_is_lv_err_dialog() && !lens_retract_icu_detected)
     {
         if (!ready_since) ready_since = now ? now : 1;
-        return (now - ready_since >= 500) ? 1 : 0;
+        return (now - ready_since >= 120) ? 1 : 0;
     }
     ready_since = 0;
     return 0;
@@ -3451,7 +3450,7 @@ static void hud_draw(int lit, int blink, int plate, int all, int only_stale, uin
     h.exposures = roll_exposures;
     h.finished = ROLL_FINISHED;
     h.need_wind = need_wind;
-    h.focus_screen = focus_screen;
+    h.focus_screen = 0;
     h.film = fos_films[COERCE(roll_film, 0, fos_nfilms - 1)].name;
     h.iso = fos_films[COERCE(roll_film, 0, fos_nfilms - 1)].box_iso;
     h.cam_iso = lens_info.raw_iso ? lens_info.iso : 0;
@@ -3474,7 +3473,7 @@ static void hud_draw(int lit, int blink, int plate, int all, int only_stale, uin
         h.banner = hud_banner_msg;
     else if (h.shoot_mode < 0 && !af_adjust_mode)
         h.banner = "SWITCH TOP DIAL TO PHOTO MODE (Av / M ONLY)";
-    h.low_batt = low_batt_warned ? 1 : 0;
+    h.low_batt = (low_batt_warn_en && low_batt_warned) ? 1 : 0;
     h.style = COERCE(hud_style, 0, FOS_HUD_STYLES - 1);
     h.flash = now - leds_until < 0;
     h.batt = hud_batt ? fos_port_battery(&h.batt_exact) : -1;
@@ -3918,7 +3917,7 @@ static void hud_step()
     int flash_on = now - leds_until < 0;
     int batt = hud_batt ? fos_port_battery(0) : -1;
 
-    int sig_layout = style | (focus_screen << 3) | ((!roll_loaded) << 4) | (plate << 5) | ((hud_batt_pct ? 1 : 0) << 6);
+    int sig_layout = style | ((!roll_loaded) << 4) | (plate << 5) | ((hud_batt_pct ? 1 : 0) << 6);
     int sig_meter  = lit | (blink << 1) | ((fstop_now & 0x1F) << 2) | ((ev8 & 0xFF) << 7) | ((lens_widest & 0x1F) << 15) | ((batt & 0x7F) << 20);
     int sig_bar    = lit | (blink << 1) | (need_wind << 2) | ((frames_shot & 0xFF) << 3)
                    | (lens_info.raw_shutter << 11) | ((fstop_now & 0x1F) << 19)
@@ -3927,7 +3926,7 @@ static void hud_step()
                    ^ ((hud_shoot_mode_code() & 3) << 9) ^ (iso_lock << 27) ^ ((batt & 0x7F) << 20);
     int sig_af     = afx | (afy << 10) | (afsz << 20) | ((af_adjust_mode ? 1 : 0) << 23) | (afst << 24);
     int sig_banner = (banner_on ? 1 : 0) | ((af_adjust_mode ? 1 : 0) << 1) | ((hud_shoot_mode_code() < 0 ? 1 : 0) << 2)
-                   | ((low_batt_warned ? 1 : 0) << 3) | ((hud_banner_seq & 0xFFFF) << 4);
+                   | (((low_batt_warn_en && low_batt_warned) ? 1 : 0) << 3) | ((hud_banner_seq & 0xFFFF) << 4);
     int sig_qmenu  = (qmenu_open ? 1 : 0) | ((COERCE(qmenu_sel, 0, 6)) << 1)
                    | ((COERCE(metering_pref, 0, 3)) << 4) | ((COERCE(iso_lock, 0, 2)) << 6)
                    | ((expsim_get() > 0 ? 1 : 0) << 8) | ((hud_shoot_mode_code() & 3) << 9)
@@ -5059,16 +5058,14 @@ static void startup_task()
             return;
         }
         dbg("startup: boot ICU probe accepted (gs=6 stable 800ms)");
-        if ((boot_anim && startup_picker) || shelf)
+        if (shelf)
         {
             eosm_icu_keys_release(1, get_ms_clock());
             boot_black_locked = 0;
         }
     }
 #endif
-    if (boot_anim && startup_picker)
-        open_ui(shelf ? FOS_OPEN_BOOT : FOS_OPEN_BOOT_LV);
-    else if (shelf)
+    if (shelf)
         open_ui(FOS_OPEN_SHELF);
 }
 

@@ -125,6 +125,7 @@ enum
     FS_HUD_STYLE,       /* the viewfinder: FOS_HUD_CLASSIC .. FOS_HUD_CLEAN */
     FS_HUD_BATT,        /* the battery on the viewfinder HUD */
     FS_HUD_BATT_PCT,    /* approximate battery % text beside the icon */
+    FS_LOW_BATT,        /* show low-battery reminder banner in viewfinder */
     FS_SIZE,            /* the darkroom's prints: FOS_SIZE_S (the screen's 720 x 480), _M (a third of the sensor
                            each way), _L (half of it) */
     FS_STAMP,           /* the date in the corner of each print, as a compact camera's data back puts it */

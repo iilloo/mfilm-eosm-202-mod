@@ -427,12 +427,11 @@ static const struct item lens_items[] =
 static const struct item advanced_items[] =
 {
     { N_("LEDs on half-press"), IT_TOGGLE, FS_LEDS, 0, 0, N_("Like a real SLR: the readout lights while metering, and when you turn a dial.") },
-    { N_("Focusing screen"), IT_TOGGLE, FS_FOCUS, 0, 0, N_("A split-image circle, or the rangefinder's patch (decoration only).") },
     { N_("Wind lever"), IT_TOGGLE, FS_WIND, 0, 0, N_("After each frame the viewfinder asks for SET, to wind on.") },
     { N_("Battery in the viewfinder"), IT_TOGGLE, FS_HUD_BATT, 0, 0, N_("A small battery beside the readout.") },
     { N_("Battery percent in viewfinder"), IT_TOGGLE, FS_HUD_BATT_PCT, 0, 0, N_("Show approximate battery level (100/30/5) beside the icon.") },
+    { N_("Low battery warning"), IT_TOGGLE, FS_LOW_BATT, 0, 0, N_("Show a low-battery reminder in the viewfinder when power is low.") },
     { N_("Start screen"), IT_CHOICE, FS_STARTUP, start_choices, 3, N_("The film shelf when the camera turns on.") },
-    { N_("Boot animation"), IT_TOGGLE, FS_BOOTANIM, 0, 0, N_("The aperture opening on the name at power on.") },
     { N_("Page fade"), IT_TOGGLE, FS_FADE, 0, 0, N_("A short fade between the shelf, the darkroom and the prints. Off: they change at once.") },
     { N_("Hide Canon's graphics"), IT_TOGGLE, FS_CANON_OFF, 0, 0, N_("Canon's exposure scale and icons stay off the viewfinder. Its focus frame goes too.") },
     { N_("Screen colour"), IT_PAGE, PAGE_SCREEN, 0, 0, N_("Match these colours to what you see around you.") },

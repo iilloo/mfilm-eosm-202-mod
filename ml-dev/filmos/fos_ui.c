@@ -667,7 +667,7 @@ static int lens_update(int dt)
     else
     {
         lens_unlock_t += dt;
-        if (lens_unlock_t >= 110 && !leaving)
+        if (lens_unlock_t >= 60 && !leaving)
             ui_leave();
     }
     ui_damage(102, 270);
@@ -700,7 +700,7 @@ static void lens_draw()
     }
     else
     {
-        float e = ease_out(clampf(lens_unlock_t / 110.0f, 0.0f, 1.0f));
+        float e = ease_out(clampf(lens_unlock_t / 60.0f, 0.0f, 1.0f));
         int open = 480 + (int) (e * 2100);
         int angle = 2200 - (lens_t * 10) - (int) (e * 6000);
         ui_aperture(cx, cy, 48, open, angle);

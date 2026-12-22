@@ -726,12 +726,6 @@ LEDs on half-press
 Like a real SLR: the readout lights while metering, and when you turn a dial.
 像真正的單眼：測光時和轉動轉盤時讀數會亮起。
 
-Focusing screen
-對焦屏
-
-A split-image circle, or the rangefinder's patch (decoration only).
-裂像圓，或旁軸的對焦斑（僅裝飾）。
-
 Wind lever
 過片桿
 
@@ -749,12 +743,6 @@ Start screen
 
 The film shelf when the camera turns on.
 開機時的底片架。
-
-Boot animation
-開機動畫
-
-The aperture opening on the name at power on.
-開機時在名稱上張開的光圈。
 
 Page fade
 頁面淡入淡出
@@ -1527,3 +1515,9 @@ Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour pe
 
 Low battery - please power off
 電量不足，請關閉相機
+
+Low battery warning
+低電量顯示
+
+Show a low-battery reminder in the viewfinder when power is low.
+電量偏低時在取景器中顯示電量不足。

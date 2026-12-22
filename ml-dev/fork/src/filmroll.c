@@ -189,6 +189,11 @@ static volatile int af_locked_by_status = 0;
 static volatile int pal_fast_guard_until = 0;
 static volatile int wake_from_sleep = 0;
 static volatile int rec54_ignore_until = 0;
+static volatile int pending_rec54_ms = 0;
+static volatile int pending_rec54_ui = 0;
+static volatile int filmroll_af_mode_val = -1;
+static volatile int last_focus_write_ms = 0;
+static volatile int af_switch_log_mf = -1;
 static volatile int icu_unlock_after_ms = 0;
 static int icu_unlock_last_req_ms = 0;
 
@@ -2774,6 +2779,39 @@ PROP_HANDLER(PROP_EOSM_FOCUS_MODE)
         focus_mode_pref = (int) v;
 }
 #endif
+#if defined(PROP_AF_MODE)
+PROP_HANDLER(PROP_AF_MODE)
+{
+    uint32_t v = 0;
+    if (buf && len > 0)
+        memcpy(&v, buf, len < 4 ? len : 4);
+    int new_mf = ((v & 0xF) == AF_MODE_MANUAL_FOCUS);
+    int old_mf = (filmroll_af_mode_val >= 0)
+                 ? ((filmroll_af_mode_val & 0xF) == AF_MODE_MANUAL_FOCUS) : -1;
+    filmroll_af_mode_val = (int) v;
+    if (old_mf >= 0 && new_mf != old_mf)
+    {
+        int now = get_ms_clock();
+        /* Canon EOS M emits a standalone 0x54 (COM_SW_SOMETHING) when an EF/EF-S
+         * lens physical AF/MF switch transitions (especially MF -> AF), which would
+         * otherwise falsely trigger the red-REC Film Shelf shortcut. */
+        pending_rec54_ms = 0;
+        rec54_ignore_until = now + 800;
+        /* If not caused by our own PROP_EOSM_FOCUS_MODE write, sync focus_mode_pref
+         * immediately so Q.MENU, Settings, HUD, AF box, and MF peaking all match. */
+        if (!last_focus_write_ms || (now - last_focus_write_ms) > 300)
+        {
+            if (new_mf)
+                focus_mode_pref = 1;
+            else if (focus_mode_pref == 1)
+                focus_mode_pref = 0;
+            hud_fast_dirty = 1;
+            hud_dirty = 1;
+            af_switch_log_mf = new_mf;
+        }
+    }
+}
+#endif
 #else
 #define canon_lang (-1)
 #endif
@@ -4531,8 +4569,6 @@ static int normalize_key(struct event *event)
 }
 
 static volatile int last_non54_ev_ms = 0;
-static volatile int pending_rec54_ms = 0;
-static volatile int pending_rec54_ui = 0;
 
 int handle_filmroll_keys(struct event *event)
 {
@@ -5458,15 +5494,47 @@ static void camera_ctrl_step()
         if (eosm_focus_mode_val != COERCE(focus_mode_pref, 0, 2))
             focus_mode_due = 1;
     }
+    int fnow = get_ms_clock();
+    if (af_switch_log_mf >= 0)
+    {
+        int m = af_switch_log_mf;
+        af_switch_log_mf = -1;
+        dbg("focus: lens switch -> %s (af_mode=%d, rec54 suppressed 800ms)",
+            m ? "MF" : "AF", filmroll_af_mode_val);
+    }
     if (focus_mode_due)
     {
         uint32_t want_fm = (uint32_t) COERCE(focus_mode_pref, 0, 2);
         int flen = (eosm_focus_mode_len > 0 && eosm_focus_mode_len <= 4) ? eosm_focus_mode_len : 4;
         focus_mode_due = 0;
+        last_focus_write_ms = fnow ? fnow : 1;
         prop_request_change(PROP_EOSM_FOCUS_MODE, &want_fm, (size_t) flen);
         dbg("focus: set pref %d -> PROP_EOSM_FOCUS_MODE %d (%dB, prev=%d)",
             focus_mode_pref, (int) want_fm, flen, eosm_focus_mode_val);
         hud_fast_dirty = 1;
+    }
+    /* Reconcile focus_mode_pref with hardware PROP_AF_MODE after any software write
+     * settles (>350 ms). Handles booting with an EF lens physical switch opposite to
+     * saved config or toggling Q.MENU while a physical EF switch overrides it. */
+    if ((eosm_focus_synced || fnow > 3000) && !focus_mode_due &&
+        filmroll_af_mode_val >= 0 && !canon_menu_allowed &&
+        (!last_focus_write_ms || (fnow - last_focus_write_ms) > 350))
+    {
+        int hw_mf = ((filmroll_af_mode_val & 0xF) == AF_MODE_MANUAL_FOCUS);
+        if (hw_mf && focus_mode_pref != 1)
+        {
+            focus_mode_pref = 1;
+            hud_fast_dirty = 1;
+            hud_dirty = 1;
+            dbg("focus: hw-sync MF (af_mode=%d)", filmroll_af_mode_val);
+        }
+        else if (!hw_mf && focus_mode_pref == 1)
+        {
+            focus_mode_pref = 0;
+            hud_fast_dirty = 1;
+            hud_dirty = 1;
+            dbg("focus: hw-sync AF (af_mode=%d)", filmroll_af_mode_val);
+        }
     }
 #elif defined(PROP_AF_MODE)
     if (focus_mode_due)
@@ -6129,7 +6197,7 @@ static void filmroll_task()
             {
                 pending_rec54_ms = 0;
             }
-            else if (now54 - pending_rec54_ms >= 55)
+            else if (now54 - pending_rec54_ms >= 80)
             {
                 int was_ui = pending_rec54_ui;
                 pending_rec54_ms = 0;

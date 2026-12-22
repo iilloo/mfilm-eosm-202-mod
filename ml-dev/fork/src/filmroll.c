@@ -2797,9 +2797,12 @@ PROP_HANDLER(PROP_AF_MODE)
          * otherwise falsely trigger the red-REC Film Shelf shortcut. */
         pending_rec54_ms = 0;
         rec54_ignore_until = now + 800;
-        /* If not caused by our own PROP_EOSM_FOCUS_MODE write, sync focus_mode_pref
-         * immediately so Q.MENU, Settings, HUD, AF box, and MF peaking all match. */
-        if (!last_focus_write_ms || (now - last_focus_write_ms) > 300)
+        /* If not caused by our own PROP_EOSM_FOCUS_MODE write AND half-shutter is
+         * NOT pressed (holding half-shutter + turning STM ring in AF+MF or EF FTM
+         * transiently flips PROP_AF_MODE 0->3->0), sync focus_mode_pref immediately
+         * so Q.MENU, Settings, HUD, AF box, and MF peaking match the physical switch. */
+        if (!get_halfshutter_pressed() &&
+            (!last_focus_write_ms || (now - last_focus_write_ms) > 300))
         {
             if (new_mf)
                 focus_mode_pref = 1;
@@ -5517,7 +5520,7 @@ static void camera_ctrl_step()
      * settles (>350 ms). Handles booting with an EF lens physical switch opposite to
      * saved config or toggling Q.MENU while a physical EF switch overrides it. */
     if ((eosm_focus_synced || fnow > 3000) && !focus_mode_due &&
-        filmroll_af_mode_val >= 0 && !canon_menu_allowed &&
+        filmroll_af_mode_val >= 0 && !canon_menu_allowed && !get_halfshutter_pressed() &&
         (!last_focus_write_ms || (fnow - last_focus_write_ms) > 350))
     {
         int hw_mf = ((filmroll_af_mode_val & 0xF) == AF_MODE_MANUAL_FOCUS);

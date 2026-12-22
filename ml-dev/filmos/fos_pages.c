@@ -442,6 +442,7 @@ static const struct item advanced_items[] =
     { N_("Hide Canon's graphics"), IT_TOGGLE, FS_CANON_OFF, 0, 0, N_("Canon's exposure scale and icons stay off the viewfinder. Its focus frame goes too.") },
     { N_("Screen colour"), IT_PAGE, PAGE_SCREEN, 0, 0, N_("Match these colours to what you see around you.") },
     { N_("Screen orientation"), IT_CHOICE, FS_SCR_FLIP, flip_choices, 4, N_("Auto follows the hinge. Set one if the screen shows the wrong way round.") },
+    { N_("PLAY shows prints only"), IT_TOGGLE, FS_PLAYLOCK, 0, 0, N_("Canon's playback would show frames the darkroom hasn't developed.") },
     { N_("Re-apply film settings"), IT_ACTION, FA_REAPPLY, 0, 0, N_("After changing picture style, white balance or ISO by hand.") },
     { N_("Debug log"), IT_TOGGLE, FS_DEBUG, 0, 0, N_("Writes ML/FILMROLL.LOG for troubleshooting.") },
 };

@@ -122,6 +122,7 @@ void fos_zoom_close(struct fos_zoom *z);
 extern uint8_t fos_bmp_head[FOS_BMP_PIXELS];
 int  fos_print_load(const char *path, struct fos_print *p);     /* allocates p->px; 0 on failure */
 int  fos_print_load_cr2_preview(const char *path, struct fos_print *p); /* fast IFD2 preview for undeveloped CR2 */
+int  fos_print_load_cr2_sheet(const char *const *paths, int count, struct fos_print *p); /* contact sheet for undeveloped roll */
 void fos_print_free(struct fos_print *p);
 int  fos_print_thumb(const char *path, uint8_t *thumb);         /* FOS_THUMB_W x FOS_THUMB_H RGB */
 /* the darkroom's files, whole (1) or cut short by a power cut, or not there (0) */

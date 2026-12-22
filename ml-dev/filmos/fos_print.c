@@ -198,25 +198,44 @@ static uint8_t cr2_quant(int r, int g, int b, int x, int y)
     return (uint8_t) (1 + ri * 36 + gi * 6 + bi);
 }
 
-int fos_print_load_cr2_preview(const char *path, struct fos_print *p)
+static void cr2_build_palette(uint8_t pal[FOS_PRINT_COLOURS][3])
 {
-    memset(p, 0, sizeof(*p));
-    void *f = fos_port_open(path, 0);
-    if (!f) return 0;
+    int pi = 0;
+    for (int r = 0; r < 6; r++)
+        for (int g = 0; g < 6; g++)
+            for (int b = 0; b < 6; b++)
+            {
+                pal[pi][0] = (uint8_t) (r * 51);
+                pal[pi][1] = (uint8_t) (g * 51);
+                pal[pi][2] = (uint8_t) (b * 51);
+                pi++;
+            }
+    for (int g = 0; g < 24; g++)
+    {
+        uint8_t v = (uint8_t) (g * 255 / 23);
+        pal[pi][0] = pal[pi][1] = pal[pi][2] = v;
+        pi++;
+    }
+    while (pi < FOS_PRINT_COLOURS)
+    {
+        pal[pi][0] = pal[pi][1] = pal[pi][2] = 0;
+        pi++;
+    }
+}
 
+static int cr2_parse_ifd(void *f, uint8_t *ifdbuf, int *orient_out,
+                         int *w_out, int *h_out,
+                         unsigned *strip_off_out, unsigned *strip_len_out)
+{
     uint8_t hdr[16];
     if (fos_port_read(f, hdr, 16) != 16 || hdr[0] != 'I' || hdr[1] != 'I' || u16le(hdr + 2) != 42)
-    {
-        fos_port_close(f);
         return 0;
-    }
 
     unsigned ifd = u32le(hdr + 4);
     int orient = 1;
     int w = 0, h = 0, comp = 0, photo = 0;
     unsigned strip_off = 0, strip_len = 0;
 
-    uint8_t *ifdbuf = fos_port_alloc(128 * 12 + 4);
     for (int idx = 0; idx < 3 && ifd; idx++)
     {
         uint8_t cntb[2];
@@ -269,78 +288,42 @@ int fos_print_load_cr2_preview(const char *path, struct fos_print *p)
             ifd = u32le(nextb);
         }
     }
-    fos_port_free(ifdbuf);
 
     if (w <= 0 || w > 2048 || h <= 0 || h > 2048 || comp != 1 || photo != 2 ||
         !strip_off || strip_len < (unsigned) w * (unsigned) h * 6u)
-    {
-        fos_port_close(f);
         return 0;
-    }
 
-    /* Build 6x6x6 RGB cube (0..215) + 24-step greyscale ramp (216..239) */
-    int pi = 0;
-    for (int r = 0; r < 6; r++)
-        for (int g = 0; g < 6; g++)
-            for (int b = 0; b < 6; b++)
-            {
-                p->pal[pi][0] = (uint8_t) (r * 51);
-                p->pal[pi][1] = (uint8_t) (g * 51);
-                p->pal[pi][2] = (uint8_t) (b * 51);
-                pi++;
-            }
-    for (int g = 0; g < 24; g++)
-    {
-        uint8_t v = (uint8_t) (g * 255 / 23);
-        p->pal[pi][0] = p->pal[pi][1] = p->pal[pi][2] = v;
-        pi++;
-    }
-    while (pi < FOS_PRINT_COLOURS)
-    {
-        p->pal[pi][0] = p->pal[pi][1] = p->pal[pi][2] = 0;
-        pi++;
-    }
+    *orient_out = orient;
+    *w_out = w;
+    *h_out = h;
+    *strip_off_out = strip_off;
+    *strip_len_out = strip_len;
+    return 1;
+}
 
+static int cr2_render_rect(void *f, unsigned strip_off, int w, int h, int orient,
+                           uint8_t *rowbuf, int chunk_rows,
+                           uint8_t *dst_buf, int dst_pitch,
+                           int bx, int by, int bw, int bh,
+                           int *out_x0, int *out_w)
+{
     unsigned row_bytes = (unsigned) w * 6u;
-    int chunk_rows = 32;
-    if (chunk_rows > h) chunk_rows = h;
-    p->px = fos_port_alloc(FOS_PRINT_W * FOS_PRINT_H);
-    uint8_t *rowbuf = fos_port_alloc((int) ((unsigned) chunk_rows * row_bytes));
-    if (!rowbuf && chunk_rows > 16)
-    {
-        chunk_rows = 16;
-        rowbuf = fos_port_alloc((int) ((unsigned) chunk_rows * row_bytes));
-    }
-    if (!rowbuf && chunk_rows > 1)
-    {
-        chunk_rows = 1;
-        rowbuf = fos_port_alloc((int) row_bytes);
-    }
-    if (!p->px || !rowbuf)
-    {
-        fos_port_free(rowbuf);
-        fos_print_free(p);
-        fos_port_close(f);
-        return 0;
-    }
-
     int portrait = (orient == 6 || orient == 8);
-    int dw = portrait ? (FOS_PRINT_H * h / w) : FOS_PRINT_W;
-    if (dw > FOS_PRINT_W) dw = FOS_PRINT_W;
-    int dx0 = (FOS_PRINT_W - dw) / 2;
-    p->x0 = (uint16_t) dx0;
-    p->w = (uint16_t) dw;
-    if (portrait)
-        memset(p->px, 1, FOS_PRINT_W * FOS_PRINT_H); /* index 1 = RGB(0,0,0) black */
+    int dw = portrait ? (bh * h / w) : bw;
+    if (dw > bw) dw = bw;
+    if (dw < 1) dw = 1;
+    int dx0 = bx + (bw - dw) / 2;
+    if (out_x0) *out_x0 = dx0;
+    if (out_w) *out_w = dw;
 
     int ok = (fos_port_seek(f, (int) strip_off) >= 0);
     if (ok && !portrait)
     {
         int buf_y0 = -1, buf_cnt = 0;
         unsigned file_pos = strip_off;
-        for (int dy = 0; dy < FOS_PRINT_H; dy++)
+        for (int dy = 0; dy < bh; dy++)
         {
-            int sy = (orient == 3) ? (h - 1 - (dy * h / FOS_PRINT_H)) : (dy * h / FOS_PRINT_H);
+            int sy = (orient == 3) ? (h - 1 - (dy * h / bh)) : (dy * h / bh);
             if (sy < buf_y0 || sy >= buf_y0 + buf_cnt)
             {
                 int y0, cnt;
@@ -369,10 +352,10 @@ int fos_print_load_cr2_preview(const char *path, struct fos_print *p)
                 buf_cnt = cnt;
             }
             const uint8_t *src_row = rowbuf + (unsigned) (sy - buf_y0) * row_bytes;
-            uint8_t *dst = p->px + dy * FOS_PRINT_W;
-            for (int dx = 0; dx < FOS_PRINT_W; dx++)
+            uint8_t *dst = dst_buf + (by + dy) * dst_pitch + bx;
+            for (int dx = 0; dx < bw; dx++)
             {
-                int sx = (orient == 3) ? (w - 1 - (dx * w / FOS_PRINT_W)) : (dx * w / FOS_PRINT_W);
+                int sx = (orient == 3) ? (w - 1 - (dx * w / bw)) : (dx * w / bw);
                 const uint8_t *q = src_row + sx * 6;
                 int rv = ((int) u16le(q)     - 2048) >> 4;
                 int gv = ((int) u16le(q + 2) - 2048) >> 4;
@@ -380,13 +363,12 @@ int fos_print_load_cr2_preview(const char *path, struct fos_print *p)
                 if (rv < 0) rv = 0; else if (rv > 255) rv = 255;
                 if (gv < 0) gv = 0; else if (gv > 255) gv = 255;
                 if (bv < 0) bv = 0; else if (bv > 255) bv = 255;
-                dst[dx] = cr2_quant(cr2_srgb_lut[rv], cr2_srgb_lut[gv], cr2_srgb_lut[bv], dx, dy);
+                dst[dx] = cr2_quant(cr2_srgb_lut[rv], cr2_srgb_lut[gv], cr2_srgb_lut[bv], bx + dx, by + dy);
             }
         }
     }
     else if (ok && portrait)
     {
-        /* Stream source rows in chunks, scatter into rotated portrait columns */
         int prev_dx = -1;
         for (int y0 = 0; y0 < h && ok; y0 += chunk_rows)
         {
@@ -406,9 +388,9 @@ int fos_print_load_cr2_preview(const char *path, struct fos_print *p)
                 int c1 = dx_a > dx_b ? dx_a : dx_b;
                 if (c0 < dx0) c0 = dx0;
                 if (c1 >= dx0 + dw) c1 = dx0 + dw - 1;
-                for (int dy = 0; dy < FOS_PRINT_H; dy++)
+                for (int dy = 0; dy < bh; dy++)
                 {
-                    int sx = (orient == 6) ? (dy * w / FOS_PRINT_H) : (w - 1 - (dy * w / FOS_PRINT_H));
+                    int sx = (orient == 6) ? (dy * w / bh) : (w - 1 - (dy * w / bh));
                     const uint8_t *q = src_row + sx * 6;
                     int rv = ((int) u16le(q)     - 2048) >> 4;
                     int gv = ((int) u16le(q + 2) - 2048) >> 4;
@@ -417,16 +399,128 @@ int fos_print_load_cr2_preview(const char *path, struct fos_print *p)
                     if (gv < 0) gv = 0; else if (gv > 255) gv = 255;
                     if (bv < 0) bv = 0; else if (bv > 255) bv = 255;
                     uint8_t cr = cr2_srgb_lut[rv], cg = cr2_srgb_lut[gv], cb = cr2_srgb_lut[bv];
-                    uint8_t *dst = p->px + dy * FOS_PRINT_W;
+                    uint8_t *dst = dst_buf + (by + dy) * dst_pitch;
                     for (int dx = c0; dx <= c1; dx++)
-                        dst[dx] = cr2_quant(cr, cg, cb, dx, dy);
+                        dst[dx] = cr2_quant(cr, cg, cb, dx, by + dy);
                 }
             }
         }
     }
+    return ok;
+}
+
+int fos_print_load_cr2_preview(const char *path, struct fos_print *p)
+{
+    memset(p, 0, sizeof(*p));
+    void *f = fos_port_open(path, 0);
+    if (!f) return 0;
+
+    uint8_t *ifdbuf = fos_port_alloc(128 * 12 + 4);
+    int orient = 1, w = 0, h = 0;
+    unsigned strip_off = 0, strip_len = 0;
+    int parsed = cr2_parse_ifd(f, ifdbuf, &orient, &w, &h, &strip_off, &strip_len);
+    fos_port_free(ifdbuf);
+    if (!parsed)
+    {
+        fos_port_close(f);
+        return 0;
+    }
+
+    cr2_build_palette(p->pal);
+
+    unsigned row_bytes = (unsigned) w * 6u;
+    int chunk_rows = 128;
+    if (chunk_rows > h) chunk_rows = h;
+    p->px = fos_port_alloc(FOS_PRINT_W * FOS_PRINT_H);
+    uint8_t *rowbuf = 0;
+    while (chunk_rows >= 1 && !rowbuf)
+    {
+        rowbuf = fos_port_alloc((int) ((unsigned) chunk_rows * row_bytes));
+        if (!rowbuf) chunk_rows >>= 1;
+    }
+    if (!p->px || !rowbuf)
+    {
+        fos_port_free(rowbuf);
+        fos_print_free(p);
+        fos_port_close(f);
+        return 0;
+    }
+
+    if (orient == 6 || orient == 8)
+        memset(p->px, 1, FOS_PRINT_W * FOS_PRINT_H); /* index 1 = RGB(0,0,0) black */
+
+    int dx0 = 0, dw = FOS_PRINT_W;
+    int ok = cr2_render_rect(f, strip_off, w, h, orient, rowbuf, chunk_rows,
+                             p->px, FOS_PRINT_W, 0, 0, FOS_PRINT_W, FOS_PRINT_H, &dx0, &dw);
+    p->x0 = (uint16_t) dx0;
+    p->w = (uint16_t) dw;
 
     fos_port_free(rowbuf);
     fos_port_close(f);
     if (!ok) fos_print_free(p);
     return ok;
+}
+
+int fos_print_load_cr2_sheet(const char *const *paths, int count, struct fos_print *p)
+{
+    memset(p, 0, sizeof(*p));
+    if (count <= 0) return 0;
+    if (count > FOS_SHEET_MAX) count = FOS_SHEET_MAX;
+
+    p->px = fos_port_alloc(FOS_PRINT_W * FOS_PRINT_H);
+    if (!p->px) return 0;
+    cr2_build_palette(p->pal);
+    memset(p->px, 1, FOS_PRINT_W * FOS_PRINT_H); /* index 1 = RGB(0,0,0) black */
+    p->x0 = 0;
+    p->w = FOS_PRINT_W;
+
+    uint8_t *ifdbuf = fos_port_alloc(128 * 12 + 4);
+    int rowbuf_cap = 512 * 1024;
+    uint8_t *rowbuf = 0;
+    while (rowbuf_cap >= 16 * 1024 && !rowbuf)
+    {
+        rowbuf = fos_port_alloc(rowbuf_cap);
+        if (!rowbuf) rowbuf_cap >>= 1;
+    }
+
+    int rows = (count + 5) / 6;
+    int y0 = (FOS_PRINT_H - rows * FOS_THUMB_H) / 2;
+
+    for (int i = 0; i < count; i++)
+    {
+        int cx = (i % 6) * FOS_THUMB_W + FOS_SHEET_FX;
+        int cy = y0 + (i / 6) * FOS_THUMB_H + FOS_SHEET_FY;
+        int done = 0;
+        if (paths && paths[i] && paths[i][0] && rowbuf)
+        {
+            void *f = fos_port_open(paths[i], 0);
+            if (f)
+            {
+                int orient = 1, w = 0, h = 0;
+                unsigned strip_off = 0, strip_len = 0;
+                if (cr2_parse_ifd(f, ifdbuf, &orient, &w, &h, &strip_off, &strip_len))
+                {
+                    int row_bytes = w * 6;
+                    int chunk_rows = rowbuf_cap / row_bytes;
+                    if (chunk_rows > h) chunk_rows = h;
+                    if (chunk_rows >= 1)
+                        done = cr2_render_rect(f, strip_off, w, h, orient, rowbuf, chunk_rows,
+                                               p->px, FOS_PRINT_W, cx, cy, FOS_SHEET_FW, FOS_SHEET_FH, 0, 0);
+                }
+                fos_port_close(f);
+            }
+        }
+        if (!done)
+        {
+            /* subtle dark-grey frame outline for missing/unreadable cell */
+            memset(p->px + cy * FOS_PRINT_W + cx, 221, FOS_SHEET_FW);
+            memset(p->px + (cy + FOS_SHEET_FH - 1) * FOS_PRINT_W + cx, 221, FOS_SHEET_FW);
+            for (int yy = cy; yy < cy + FOS_SHEET_FH; yy++)
+                p->px[yy * FOS_PRINT_W + cx] = p->px[yy * FOS_PRINT_W + cx + FOS_SHEET_FW - 1] = 221;
+        }
+    }
+
+    fos_port_free(rowbuf);
+    fos_port_free(ifdbuf);
+    return 1;
 }

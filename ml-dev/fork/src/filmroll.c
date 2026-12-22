@@ -85,6 +85,7 @@ static CONFIG_INT("filmroll.exp",       exp_sel,          0);
 static CONFIG_INT("filmroll.hud",       hud_enabled,      1);
 static CONFIG_INT("filmroll.leds",      leds_on_half,     1);
 static CONFIG_INT("filmroll.wind",      wind_mode,        1);   /* 0 off, 1 reminder (2, from before 0.2: locked the shutter; a reminder now) */
+static CONFIG_INT("filmroll.playlock",  play_lock,        1);
 static CONFIG_INT("filmroll.startup",   startup_picker,   2);   /* 0 off, 1 when no film, 2 always */
 static CONFIG_INT("filmroll.low_batt_warn", low_batt_warn_en, 1);
 static CONFIG_INT("filmroll.debug",     debug_log,        1);
@@ -2743,6 +2744,7 @@ static int *setting_var(int s)
         case FS_LENS_WIDE:  return &lens_widest;
         case FS_FSTOP:      return &manual_fstop;
         case FS_STARTUP:    return &startup_picker;
+        case FS_PLAYLOCK:   return &play_lock;
         case FS_LOW_BATT:   return &low_batt_warn_en;
         case FS_DEBUG:      return &debug_log;
         case FS_MODE:       return &film_mode;
@@ -2909,7 +2911,7 @@ int fos_port_get(int s)
     if (s == FS_ISO_LOCK) return COERCE(iso_lock, 0, 2);
     if (s == FS_HUD_STYLE) return COERCE(hud_style, 0, FOS_HUD_STYLES - 1);
     if (s == FS_SIZE) return COERCE(print_size, 0, FOS_SIZES - 1);
-    if (s == FS_CANON_OFF || s == FS_FOCUS || s == FS_BOOTANIM || s == FS_PLAYLOCK) return -1;
+    if (s == FS_CANON_OFF || s == FS_FOCUS || s == FS_BOOTANIM) return -1;
     if (s == FS_LOW_BATT) return low_batt_warn_en ? 1 : 0;
     if (s == FS_SHOOT_MODE) return COERCE(shoot_mode_pref, 0, 1);
     if (s == FS_METERING) return COERCE(metering_pref, 0, 3);
@@ -4354,8 +4356,9 @@ static unsigned int lv_key(struct event *event, unsigned int key, int count)
         return 0;
     }
 
-    /* PLAY: always open M-Film Prints (never Canon's native playback!), showing
-     * both developed prints and undeveloped rolls with an UNDEVELOPED badge. */
+    /* PLAY: always open M-Film Prints (never Canon's native playback!).
+     * FS_PLAYLOCK=1 shows developed prints only; FS_PLAYLOCK=0 also previews
+     * undeveloped rolls (contact sheet + single frame) with an UNDEVELOPED badge. */
     if (key == MODULE_KEY_PLAY)
     {
         af_adjust_mode = 0;

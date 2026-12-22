@@ -194,6 +194,8 @@ static volatile int pending_rec54_ui = 0;
 static volatile int filmroll_af_mode_val = -1;
 static volatile int last_focus_write_ms = 0;
 static volatile int af_switch_log_mf = -1;
+static volatile int hw_switch_mf = -1;
+static volatile int lens_hw_switch_seen_id = 0;
 static volatile int icu_unlock_after_ms = 0;
 static int icu_unlock_last_req_ms = 0;
 
@@ -2779,6 +2781,29 @@ PROP_HANDLER(PROP_EOSM_FOCUS_MODE)
         focus_mode_pref = (int) v;
 }
 #endif
+static int lens_has_af_switch(void)
+{
+    if (!lens_info.lens_exists) return 0;
+    const char *n = lens_info.name;
+    /* All Canon EF / EF-S lenses (mounted via EF-EOS M adapter) have a physical
+     * AF/MF barrel switch; EF-M lenses ("EF-M...") do not. */
+    if (n[0] == 'E' && n[1] == 'F' && !(n[2] == '-' && n[3] == 'M'))
+        return 1;
+    if (lens_info.lens_id && lens_hw_switch_seen_id == (int) lens_info.lens_id)
+        return 1;
+    return 0;
+}
+
+static int effective_focus_mode(void)
+{
+    if (lens_has_af_switch())
+    {
+        if (hw_switch_mf >= 0) return hw_switch_mf ? 1 : 0;
+        return is_manual_focus() ? 1 : 0;
+    }
+    return COERCE(focus_mode_pref, 0, 2);
+}
+
 #if defined(PROP_AF_MODE)
 PROP_HANDLER(PROP_AF_MODE)
 {
@@ -2789,6 +2814,8 @@ PROP_HANDLER(PROP_AF_MODE)
     int old_mf = (filmroll_af_mode_val >= 0)
                  ? ((filmroll_af_mode_val & 0xF) == AF_MODE_MANUAL_FOCUS) : -1;
     filmroll_af_mode_val = (int) v;
+    if (hw_switch_mf < 0 && !get_halfshutter_pressed())
+        hw_switch_mf = new_mf;
     if (old_mf >= 0 && new_mf != old_mf)
     {
         int now = get_ms_clock();
@@ -2797,17 +2824,16 @@ PROP_HANDLER(PROP_AF_MODE)
          * otherwise falsely trigger the red-REC Film Shelf shortcut. */
         pending_rec54_ms = 0;
         rec54_ignore_until = now + 800;
-        /* If not caused by our own PROP_EOSM_FOCUS_MODE write AND half-shutter is
-         * NOT pressed (holding half-shutter + turning STM ring in AF+MF or EF FTM
-         * transiently flips PROP_AF_MODE 0->3->0), sync focus_mode_pref immediately
-         * so Q.MENU, Settings, HUD, AF box, and MF peaking match the physical switch. */
+        /* When half-shutter is NOT pressed and we didn't just write PROP_EOSM_FOCUS_MODE,
+         * this is a physical lens barrel AF/MF switch flip: lock UI to physical switch. */
         if (!get_halfshutter_pressed() &&
             (!last_focus_write_ms || (now - last_focus_write_ms) > 300))
         {
-            if (new_mf)
-                focus_mode_pref = 1;
-            else if (focus_mode_pref == 1)
-                focus_mode_pref = 0;
+            hw_switch_mf = new_mf;
+            if (lens_info.lens_id &&
+                !(lens_info.name[0] == 'E' && lens_info.name[1] == 'F' &&
+                  lens_info.name[2] == '-' && lens_info.name[3] == 'M'))
+                lens_hw_switch_seen_id = (int) lens_info.lens_id;
             hud_fast_dirty = 1;
             hud_dirty = 1;
             af_switch_log_mf = new_mf;
@@ -2861,7 +2887,7 @@ int fos_port_get(int s)
     if (s == FS_CANON_OFF) return -1;                   /* Canon's graphics are always hidden */
     if (s == FS_SHOOT_MODE) return COERCE(shoot_mode_pref, 0, 1);
     if (s == FS_METERING) return COERCE(metering_pref, 0, 3);
-    if (s == FS_FOCUS_MODE) return COERCE(focus_mode_pref, 0, 2);
+    if (s == FS_FOCUS_MODE) return effective_focus_mode();
     if (s == FS_PEAKING) return COERCE(peaking_mode, 0, 2);
     if (s == FS_PEAK_STYLE) return COERCE(peaking_style, 0, 1);
     if (s == FS_PEAK_COLOR) return COERCE(peaking_color, 0, 3);
@@ -2881,6 +2907,7 @@ void fos_port_set(int s, int value)
         return;
     }
 #endif
+    if (s == FS_FOCUS_MODE && lens_has_af_switch()) return;
     int *v = setting_var(s);
     if (v) *v = value;
     hud_dirty = 1;
@@ -2889,7 +2916,11 @@ void fos_port_set(int s, int value)
     if (s == FS_FLASH) flash_due = value ? 1 : 0;
     if (s == FS_SHOOT_MODE) { shoot_mode_due = 1; shoot_mode_urgent = 1; }
     if (s == FS_METERING) metering_due = 1;
-    if (s == FS_FOCUS_MODE) focus_mode_due = 1;
+    if (s == FS_FOCUS_MODE)
+    {
+        if (lens_has_af_switch()) return;
+        focus_mode_due = 1;
+    }
     if (s == FS_ISO_LOCK) iso_mode_due = 1;
     /* screen colour: the whole film OS changes at once */
     if (s == FS_SCR_STD || s == FS_SCR_SAT || s == FS_SCR_WARM || s == FS_SCR_BRIGHT)
@@ -3373,8 +3404,9 @@ static int hud_shoot_mode_code()
  * lets the AF box turn green simultaneously with the focus-lock beep. */
 static int hud_af_state_now(int now)
 {
-    if (focus_mode_pref == 1) return 0;
-    if (is_manual_focus() && focus_mode_pref != 2) return 0;
+    int efm = effective_focus_mode();
+    if (efm == 1) return 0;
+    if (!lens_has_af_switch() && is_manual_focus() && efm != 2) return 0;
     int half = get_halfshutter_pressed();
     if (half)
     {
@@ -3451,7 +3483,7 @@ static void hud_draw(int lit, int blink, int plate, int all, int only_stale, uin
     h.qmenu_sel = COERCE(qmenu_sel, 0, 6);
     h.metering = COERCE(metering_pref, 0, 3);
     h.iso_mode = COERCE(iso_lock, 0, 2);
-    h.focus_mode = COERCE(focus_mode_pref, 0, 2);
+    h.focus_mode = effective_focus_mode();
     h.expsim = expsim_get() > 0 ? 1 : 0;
     int put = hud_put(&h, plate, all, only_stale, band_mask);
 #if !FOS_LV_ONLY
@@ -3899,7 +3931,7 @@ static void hud_step()
     int sig_qmenu  = (qmenu_open ? 1 : 0) | ((COERCE(qmenu_sel, 0, 6)) << 1)
                    | ((COERCE(metering_pref, 0, 3)) << 4) | ((COERCE(iso_lock, 0, 2)) << 6)
                    | ((expsim_get() > 0 ? 1 : 0) << 8) | ((hud_shoot_mode_code() & 3) << 9)
-                   | ((lens_info.ae & 0xFF) << 11) | (style << 19) | ((COERCE(focus_mode_pref, 0, 2)) << 22);
+                   | ((lens_info.ae & 0xFF) << 11) | (style << 19) | ((effective_focus_mode()) << 22);
 
     int af_y0 = afy - af_box_h_px[afsz] / 2 - 16;
     int af_y1 = afy + af_box_h_px[afsz] / 2 + 16;
@@ -4438,9 +4470,17 @@ static unsigned int lv_key(struct event *event, unsigned int key, int count)
                     iso_lock = (COERCE(iso_lock, 0, 2) + dir + 3) % 3;
                     iso_mode_due = 1;
                     break;
-                case 4: /* FOCUS: AF / MF / AF+MF */
-                    focus_mode_pref = (COERCE(focus_mode_pref, 0, 2) + dir + 3) % 3;
-                    focus_mode_due = 1;
+                case 4: /* FOCUS: AF / MF / AF+MF (locked to physical switch on EF/EF-S lenses) */
+                    if (lens_has_af_switch())
+                    {
+                        hud_set_banner(effective_focus_mode() ? "LENS SWITCH: MF (LOCKED)"
+                                                              : "LENS SWITCH: AF (LOCKED)", 1400);
+                    }
+                    else
+                    {
+                        focus_mode_pref = (COERCE(focus_mode_pref, 0, 2) + dir + 3) % 3;
+                        focus_mode_due = 1;
+                    }
                     break;
                 case 5: /* HUD: Classic / Minimal / Rangefinder / Clean */
                     hud_enabled = 1;
@@ -5491,52 +5531,49 @@ static void camera_ctrl_step()
      * 2 = AF+MF (half-shutter AF + STM focus ring fine-tune while holding half-shutter).
      * Canon automatically updates PROP_AF_MODE (0x80000004) and lens state (~7 ms later). */
     static int eosm_focus_synced = 0;
-    if (!eosm_focus_synced && eosm_focus_mode_val >= 0 && eosm_focus_mode_len > 0)
-    {
-        eosm_focus_synced = 1;
-        if (eosm_focus_mode_val != COERCE(focus_mode_pref, 0, 2))
-            focus_mode_due = 1;
-    }
+    int has_sw = lens_has_af_switch();
     int fnow = get_ms_clock();
     if (af_switch_log_mf >= 0)
     {
         int m = af_switch_log_mf;
         af_switch_log_mf = -1;
-        dbg("focus: lens switch -> %s (af_mode=%d, rec54 suppressed 800ms)",
-            m ? "MF" : "AF", filmroll_af_mode_val);
+        dbg("focus: lens switch -> %s (af_mode=%d, locked=%d, rec54 suppressed 800ms)",
+            m ? "MF" : "AF", filmroll_af_mode_val, has_sw);
     }
-    if (focus_mode_due)
+    if (has_sw)
     {
-        uint32_t want_fm = (uint32_t) COERCE(focus_mode_pref, 0, 2);
-        int flen = (eosm_focus_mode_len > 0 && eosm_focus_mode_len <= 4) ? eosm_focus_mode_len : 4;
+        /* Physical AF/MF barrel switch owns focus mode: never overwrite EF-M config
+         * or send PROP_EOSM_FOCUS_MODE; keep hw_switch_mf synced when idle. */
         focus_mode_due = 0;
-        last_focus_write_ms = fnow ? fnow : 1;
-        prop_request_change(PROP_EOSM_FOCUS_MODE, &want_fm, (size_t) flen);
-        dbg("focus: set pref %d -> PROP_EOSM_FOCUS_MODE %d (%dB, prev=%d)",
-            focus_mode_pref, (int) want_fm, flen, eosm_focus_mode_val);
-        hud_fast_dirty = 1;
-    }
-    /* Reconcile focus_mode_pref with hardware PROP_AF_MODE after any software write
-     * settles (>350 ms). Handles booting with an EF lens physical switch opposite to
-     * saved config or toggling Q.MENU while a physical EF switch overrides it. */
-    if ((eosm_focus_synced || fnow > 3000) && !focus_mode_due &&
-        filmroll_af_mode_val >= 0 && !canon_menu_allowed && !get_halfshutter_pressed() &&
-        (!last_focus_write_ms || (fnow - last_focus_write_ms) > 350))
-    {
-        int hw_mf = ((filmroll_af_mode_val & 0xF) == AF_MODE_MANUAL_FOCUS);
-        if (hw_mf && focus_mode_pref != 1)
+        if (filmroll_af_mode_val >= 0 && !get_halfshutter_pressed())
         {
-            focus_mode_pref = 1;
-            hud_fast_dirty = 1;
-            hud_dirty = 1;
-            dbg("focus: hw-sync MF (af_mode=%d)", filmroll_af_mode_val);
+            int cur_mf = ((filmroll_af_mode_val & 0xF) == AF_MODE_MANUAL_FOCUS);
+            if (hw_switch_mf != cur_mf)
+            {
+                hw_switch_mf = cur_mf;
+                hud_fast_dirty = 1;
+                hud_dirty = 1;
+            }
         }
-        else if (!hw_mf && focus_mode_pref == 1)
+    }
+    else
+    {
+        if (!eosm_focus_synced && eosm_focus_mode_val >= 0 && eosm_focus_mode_len > 0)
         {
-            focus_mode_pref = 0;
+            eosm_focus_synced = 1;
+            if (eosm_focus_mode_val != COERCE(focus_mode_pref, 0, 2))
+                focus_mode_due = 1;
+        }
+        if (focus_mode_due)
+        {
+            uint32_t want_fm = (uint32_t) COERCE(focus_mode_pref, 0, 2);
+            int flen = (eosm_focus_mode_len > 0 && eosm_focus_mode_len <= 4) ? eosm_focus_mode_len : 4;
+            focus_mode_due = 0;
+            last_focus_write_ms = fnow ? fnow : 1;
+            prop_request_change(PROP_EOSM_FOCUS_MODE, &want_fm, (size_t) flen);
+            dbg("focus: set pref %d -> PROP_EOSM_FOCUS_MODE %d (%dB, prev=%d)",
+                focus_mode_pref, (int) want_fm, flen, eosm_focus_mode_val);
             hud_fast_dirty = 1;
-            hud_dirty = 1;
-            dbg("focus: hw-sync AF (af_mode=%d)", filmroll_af_mode_val);
         }
     }
 #elif defined(PROP_AF_MODE)
@@ -5722,7 +5759,8 @@ static void peaking_step(int now)
         want = 1;
     else if (active && peaking_mode == 1)
     {
-        if (is_manual_focus() || focus_mode_pref == 1 || focus_mode_pref == 2)
+        int efm = effective_focus_mode();
+        if (efm == 1 || efm == 2 || (!lens_has_af_switch() && is_manual_focus()))
             want = 1;
     }
 

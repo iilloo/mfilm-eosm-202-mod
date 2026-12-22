@@ -216,33 +216,60 @@ int fos_print_load_cr2_preview(const char *path, struct fos_print *p)
     int w = 0, h = 0, comp = 0, photo = 0;
     unsigned strip_off = 0, strip_len = 0;
 
+    uint8_t *ifdbuf = fos_port_alloc(128 * 12 + 4);
     for (int idx = 0; idx < 3 && ifd; idx++)
     {
         uint8_t cntb[2];
         if (fos_port_seek(f, (int) ifd) < 0 || fos_port_read(f, cntb, 2) != 2) { ifd = 0; break; }
         int n = u16le(cntb);
         if (n <= 0 || n > 128) { ifd = 0; break; }
-        uint8_t ent[12];
-        for (int i = 0; i < n; i++)
+        int ifd_bytes = n * 12 + 4;
+        if (ifdbuf)
         {
-            if (fos_port_read(f, ent, 12) != 12) { ifd = 0; break; }
-            int tag = u16le(ent);
-            unsigned val = u32le(ent + 8);
-            if (idx == 0 && tag == 274) orient = (int) (val & 0xFFFFu);
-            if (idx == 2)
+            if (fos_port_read(f, ifdbuf, ifd_bytes) != ifd_bytes) { ifd = 0; break; }
+            for (int i = 0; i < n; i++)
             {
-                if (tag == 256) w = (int) (val & 0xFFFFu);
-                else if (tag == 257) h = (int) (val & 0xFFFFu);
-                else if (tag == 259) comp = (int) (val & 0xFFFFu);
-                else if (tag == 262) photo = (int) (val & 0xFFFFu);
-                else if (tag == 273) strip_off = val;
-                else if (tag == 279) strip_len = val;
+                const uint8_t *ent = ifdbuf + i * 12;
+                int tag = u16le(ent);
+                unsigned val = u32le(ent + 8);
+                if (idx == 0 && tag == 274) orient = (int) (val & 0xFFFFu);
+                if (idx == 2)
+                {
+                    if (tag == 256) w = (int) (val & 0xFFFFu);
+                    else if (tag == 257) h = (int) (val & 0xFFFFu);
+                    else if (tag == 259) comp = (int) (val & 0xFFFFu);
+                    else if (tag == 262) photo = (int) (val & 0xFFFFu);
+                    else if (tag == 273) strip_off = val;
+                    else if (tag == 279) strip_len = val;
+                }
             }
+            ifd = u32le(ifdbuf + n * 12);
         }
-        uint8_t nextb[4];
-        if (fos_port_read(f, nextb, 4) != 4) break;
-        ifd = u32le(nextb);
+        else
+        {
+            uint8_t ent[12];
+            for (int i = 0; i < n; i++)
+            {
+                if (fos_port_read(f, ent, 12) != 12) { ifd = 0; break; }
+                int tag = u16le(ent);
+                unsigned val = u32le(ent + 8);
+                if (idx == 0 && tag == 274) orient = (int) (val & 0xFFFFu);
+                if (idx == 2)
+                {
+                    if (tag == 256) w = (int) (val & 0xFFFFu);
+                    else if (tag == 257) h = (int) (val & 0xFFFFu);
+                    else if (tag == 259) comp = (int) (val & 0xFFFFu);
+                    else if (tag == 262) photo = (int) (val & 0xFFFFu);
+                    else if (tag == 273) strip_off = val;
+                    else if (tag == 279) strip_len = val;
+                }
+            }
+            uint8_t nextb[4];
+            if (fos_port_read(f, nextb, 4) != 4) break;
+            ifd = u32le(nextb);
+        }
     }
+    fos_port_free(ifdbuf);
 
     if (w <= 0 || w > 2048 || h <= 0 || h > 2048 || comp != 1 || photo != 2 ||
         !strip_off || strip_len < (unsigned) w * (unsigned) h * 6u)
@@ -274,8 +301,21 @@ int fos_print_load_cr2_preview(const char *path, struct fos_print *p)
         pi++;
     }
 
+    unsigned row_bytes = (unsigned) w * 6u;
+    int chunk_rows = 32;
+    if (chunk_rows > h) chunk_rows = h;
     p->px = fos_port_alloc(FOS_PRINT_W * FOS_PRINT_H);
-    uint8_t *rowbuf = fos_port_alloc(w * 6);
+    uint8_t *rowbuf = fos_port_alloc((int) ((unsigned) chunk_rows * row_bytes));
+    if (!rowbuf && chunk_rows > 16)
+    {
+        chunk_rows = 16;
+        rowbuf = fos_port_alloc((int) ((unsigned) chunk_rows * row_bytes));
+    }
+    if (!rowbuf && chunk_rows > 1)
+    {
+        chunk_rows = 1;
+        rowbuf = fos_port_alloc((int) row_bytes);
+    }
     if (!p->px || !rowbuf)
     {
         fos_port_free(rowbuf);
@@ -296,22 +336,44 @@ int fos_print_load_cr2_preview(const char *path, struct fos_print *p)
     int ok = (fos_port_seek(f, (int) strip_off) >= 0);
     if (ok && !portrait)
     {
-        int cur_sy = -1;
+        int buf_y0 = -1, buf_cnt = 0;
+        unsigned file_pos = strip_off;
         for (int dy = 0; dy < FOS_PRINT_H; dy++)
         {
             int sy = (orient == 3) ? (h - 1 - (dy * h / FOS_PRINT_H)) : (dy * h / FOS_PRINT_H);
-            if (sy != cur_sy)
+            if (sy < buf_y0 || sy >= buf_y0 + buf_cnt)
             {
-                if (orient == 3 || sy != cur_sy + 1)
-                    if (fos_port_seek(f, (int) (strip_off + (unsigned) sy * (unsigned) w * 6u)) < 0) { ok = 0; break; }
-                if (fos_port_read(f, rowbuf, w * 6) != w * 6) { ok = 0; break; }
-                cur_sy = sy;
+                int y0, cnt;
+                if (orient == 3)
+                {
+                    y0 = sy - chunk_rows + 1;
+                    if (y0 < 0) y0 = 0;
+                    cnt = sy - y0 + 1;
+                }
+                else
+                {
+                    y0 = sy;
+                    cnt = chunk_rows;
+                    if (y0 + cnt > h) cnt = h - y0;
+                }
+                unsigned want_pos = strip_off + (unsigned) y0 * row_bytes;
+                if (file_pos != want_pos)
+                {
+                    if (fos_port_seek(f, (int) want_pos) < 0) { ok = 0; break; }
+                    file_pos = want_pos;
+                }
+                int want_bytes = (int) ((unsigned) cnt * row_bytes);
+                if (fos_port_read(f, rowbuf, want_bytes) != want_bytes) { ok = 0; break; }
+                file_pos += (unsigned) want_bytes;
+                buf_y0 = y0;
+                buf_cnt = cnt;
             }
+            const uint8_t *src_row = rowbuf + (unsigned) (sy - buf_y0) * row_bytes;
             uint8_t *dst = p->px + dy * FOS_PRINT_W;
             for (int dx = 0; dx < FOS_PRINT_W; dx++)
             {
                 int sx = (orient == 3) ? (w - 1 - (dx * w / FOS_PRINT_W)) : (dx * w / FOS_PRINT_W);
-                const uint8_t *q = rowbuf + sx * 6;
+                const uint8_t *q = src_row + sx * 6;
                 int rv = ((int) u16le(q)     - 2048) >> 4;
                 int gv = ((int) u16le(q + 2) - 2048) >> 4;
                 int bv = ((int) u16le(q + 4) - 2048) >> 4;
@@ -324,33 +386,41 @@ int fos_print_load_cr2_preview(const char *path, struct fos_print *p)
     }
     else if (ok && portrait)
     {
-        /* Stream source rows sequentially, scatter into rotated portrait columns */
+        /* Stream source rows in chunks, scatter into rotated portrait columns */
         int prev_dx = -1;
-        for (int sy = 0; sy < h; sy++)
+        for (int y0 = 0; y0 < h && ok; y0 += chunk_rows)
         {
-            if (fos_port_read(f, rowbuf, w * 6) != w * 6) { ok = 0; break; }
-            int dx_a = dx0 + ((orient == 6) ? (h - 1 - sy) : sy) * dw / h;
-            int dx_b = dx0 + ((orient == 6) ? (h - 1 - (sy + 1 < h ? sy + 1 : sy)) : (sy + 1 < h ? sy + 1 : sy)) * dw / h;
-            if (dx_a == prev_dx && sy + 1 < h) continue;
-            prev_dx = dx_a;
-            int c0 = dx_a < dx_b ? dx_a : dx_b;
-            int c1 = dx_a > dx_b ? dx_a : dx_b;
-            if (c0 < dx0) c0 = dx0;
-            if (c1 >= dx0 + dw) c1 = dx0 + dw - 1;
-            for (int dy = 0; dy < FOS_PRINT_H; dy++)
+            int cnt = chunk_rows;
+            if (y0 + cnt > h) cnt = h - y0;
+            int want_bytes = (int) ((unsigned) cnt * row_bytes);
+            if (fos_port_read(f, rowbuf, want_bytes) != want_bytes) { ok = 0; break; }
+            for (int r = 0; r < cnt; r++)
             {
-                int sx = (orient == 6) ? (dy * w / FOS_PRINT_H) : (w - 1 - (dy * w / FOS_PRINT_H));
-                const uint8_t *q = rowbuf + sx * 6;
-                int rv = ((int) u16le(q)     - 2048) >> 4;
-                int gv = ((int) u16le(q + 2) - 2048) >> 4;
-                int bv = ((int) u16le(q + 4) - 2048) >> 4;
-                if (rv < 0) rv = 0; else if (rv > 255) rv = 255;
-                if (gv < 0) gv = 0; else if (gv > 255) gv = 255;
-                if (bv < 0) bv = 0; else if (bv > 255) bv = 255;
-                uint8_t cr = cr2_srgb_lut[rv], cg = cr2_srgb_lut[gv], cb = cr2_srgb_lut[bv];
-                uint8_t *dst = p->px + dy * FOS_PRINT_W;
-                for (int dx = c0; dx <= c1; dx++)
-                    dst[dx] = cr2_quant(cr, cg, cb, dx, dy);
+                int sy = y0 + r;
+                const uint8_t *src_row = rowbuf + (unsigned) r * row_bytes;
+                int dx_a = dx0 + ((orient == 6) ? (h - 1 - sy) : sy) * dw / h;
+                int dx_b = dx0 + ((orient == 6) ? (h - 1 - (sy + 1 < h ? sy + 1 : sy)) : (sy + 1 < h ? sy + 1 : sy)) * dw / h;
+                if (dx_a == prev_dx && sy + 1 < h) continue;
+                prev_dx = dx_a;
+                int c0 = dx_a < dx_b ? dx_a : dx_b;
+                int c1 = dx_a > dx_b ? dx_a : dx_b;
+                if (c0 < dx0) c0 = dx0;
+                if (c1 >= dx0 + dw) c1 = dx0 + dw - 1;
+                for (int dy = 0; dy < FOS_PRINT_H; dy++)
+                {
+                    int sx = (orient == 6) ? (dy * w / FOS_PRINT_H) : (w - 1 - (dy * w / FOS_PRINT_H));
+                    const uint8_t *q = src_row + sx * 6;
+                    int rv = ((int) u16le(q)     - 2048) >> 4;
+                    int gv = ((int) u16le(q + 2) - 2048) >> 4;
+                    int bv = ((int) u16le(q + 4) - 2048) >> 4;
+                    if (rv < 0) rv = 0; else if (rv > 255) rv = 255;
+                    if (gv < 0) gv = 0; else if (gv > 255) gv = 255;
+                    if (bv < 0) bv = 0; else if (bv > 255) bv = 255;
+                    uint8_t cr = cr2_srgb_lut[rv], cg = cr2_srgb_lut[gv], cb = cr2_srgb_lut[bv];
+                    uint8_t *dst = p->px + dy * FOS_PRINT_W;
+                    for (int dx = c0; dx <= c1; dx++)
+                        dst[dx] = cr2_quant(cr, cg, cb, dx, dy);
+                }
             }
         }
     }

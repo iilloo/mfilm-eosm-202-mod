@@ -294,6 +294,8 @@ static void dark_rewind()
     dark_bake_due = 1;          /* the rolls to develop, said on top: once the sheet is down */
 }
 
+static int can_show_roll(const struct fos_lab_roll *r);
+
 void dark_key(int k)
 {
     if (!dm)
@@ -373,7 +375,7 @@ void dark_key(int k)
             else ui_toast(nrolls ? T("Nothing to develop") : T("No rolls yet"));
             break;
         case FK_PLAY:
-            ui_go(SCR_PRINTS, r && has_prints(r) ? r->number : 0, GO_FADE);
+            ui_go(SCR_PRINTS, r && can_show_roll(r) ? r->number : 0, GO_FADE);
             break;
         case FK_MENU:
             ui_go(SCR_HOME, HOME_DARK, GO_POP);
@@ -1361,6 +1363,7 @@ static int pv_cur;                      /* the frame (1..), also the sheet's cur
 static int pv_state, pv_t, pv_next;
 static int pv_info, pv_info_t;
 static int pv_frames;                   /* frames on the roll */
+static int pv_nmeta;                    /* number of valid entries in pv_meta */
 static int pv_have;                     /* pv_print holds a picture */
 static int pv_raw_preview;              /* 1 when showing an undeveloped CR2 preview */
 static int pv_dirty;                    /* the picture or the overlay changed */
@@ -1429,10 +1432,18 @@ static void pv_zoom_view(int *fx, int *fy, int *step, int *vw, int *vh)
     *step = s; *vw = w; *vh = h;
 }
 
+static const struct fos_lab_frame *pv_meta_for(int no)
+{
+    if (no >= 1 && no <= pv_nmeta && pv_meta[no - 1].no == no)
+        return &pv_meta[no - 1];
+    for (int k = 0; k < pv_nmeta; k++)
+        if (pv_meta[k].no == no) return &pv_meta[k];
+    return 0;
+}
+
 static int can_show_roll(const struct fos_lab_roll *r)
 {
-    if (has_prints(r)) return 1;
-    return !fos_port_get(FS_PLAYLOCK) && r->shot > 0;
+    return has_prints(r) || r->shot > 0;
 }
 
 static int prints_roll_at(int from, int dir)
@@ -1455,9 +1466,9 @@ static void pv_load()
         fos_lab_print_path(path, sizeof(path), r->number, pv_mode ? pv_cur : 0);
         pv_have = fos_print_load(path, &pv_print);
     }
-    if (!pv_have && pv_mode && !fos_port_get(FS_PLAYLOCK))
+    if (!pv_have && pv_mode)
     {
-        const struct fos_lab_frame *m = (pv_cur >= 1 && pv_cur <= FOS_MAX_FRAMES) ? &pv_meta[pv_cur - 1] : 0;
+        const struct fos_lab_frame *m = pv_meta_for(pv_cur);
         if (m && m->cr2[0] && !m->missing && !m->jpeg)
         {
             pv_have = fos_print_load_cr2_preview(m->cr2, &pv_print);
@@ -1498,7 +1509,7 @@ static int first_print(const struct fos_lab_roll *r)
 static void pv_open_roll(int i)
 {
     pv_roll = i;
-    /* a roll whose sheet isn't there (undeveloped roll when play_lock=0, or developing stopped):
+    /* a roll whose sheet isn't there (undeveloped roll, or developing stopped):
      * open directly in single-frame view; undeveloped rolls start on the latest shot. */
     pv_mode = i >= 0 && !rolls[i].sheet;
     if (i >= 0 && !has_prints(&rolls[i]))
@@ -1506,7 +1517,7 @@ static void pv_open_roll(int i)
     else
         pv_cur = pv_mode ? first_print(&rolls[i]) : 1;
     pv_frames = i >= 0 ? rolls[i].shot : 0;
-    if (i >= 0) fos_lab_frames(rolls[i].number, pv_meta, FOS_MAX_FRAMES);
+    pv_nmeta = i >= 0 ? fos_lab_frames(rolls[i].number, pv_meta, FOS_MAX_FRAMES) : 0;
     if (pv_mode)
     {
         char msg[80];
@@ -1570,7 +1581,7 @@ int prints_waiting()
 
 static void pv_back()
 {
-    if (pv_alone) { fos_port_fade(0); ui_leave_instant(); }
+    if (pv_alone) { if (fos_port_get(FS_FADE)) fos_port_fade(0); ui_leave_instant(); }
     else if (ui_from() == SCR_DARK || ui_from() == SCR_DEVELOP)
         ui_go(SCR_DARK, pv_roll >= 0 ? rolls[pv_roll].number : 0, GO_FADE);
     else ui_go(SCR_HOME, HOME_DARK, GO_FADE);
@@ -1581,6 +1592,7 @@ void prints_key(int k)
     if (pv_state == PV_NONE)
     {
         if (k == FK_SET) ui_go(SCR_DARK, 0, GO_FADE);
+        else if (k == FK_HOME) ui_leave();
         else if (k == FK_MENU || k == FK_PLAY) { if (pv_alone) ui_leave(); else ui_go(SCR_HOME, HOME_DARK, GO_FADE); }
         return;
     }
@@ -1691,21 +1703,29 @@ int prints_update(int dt)
             pv_load();
             pv_palette(0);
             pv_state = PV_IN;
-            pv_t = 0;
+            pv_t = fos_port_get(FS_FADE) ? 0 : FADE_MS;
             pv_info_t = 0;
             return 1;
         case PV_IN:
-            pv_palette(fos_clamp(pv_t * 256 / FADE_MS, 0, 256));
-            if (pv_t >= FADE_MS) pv_state = PV_SHOW;
+        {
+            int k = fos_port_get(FS_FADE) ? fos_clamp(pv_t * 256 / FADE_MS, 0, 256) : 256;
+            pv_palette(k);
+            if (k >= 256) pv_state = PV_SHOW;
             return 1;
+        }
         case PV_OUT:
-            pv_palette(fos_clamp(256 - pv_t * 256 / FADE_MS, 0, 256));
-            if (pv_t < FADE_MS) return 1;
+            if (fos_port_get(FS_FADE))
+            {
+                pv_palette(fos_clamp(256 - pv_t * 256 / FADE_MS, 0, 256));
+                if (pv_t < FADE_MS) return 1;
+            }
+            else
+                pv_palette(0);
             if (pv_next == NEXT_LOAD)
             {
                 pv_load();
                 pv_state = PV_IN;
-                pv_t = 0;
+                pv_t = fos_port_get(FS_FADE) ? 0 : FADE_MS;
                 return 1;
             }
             /* back to the film OS's colours, on black */
@@ -1815,7 +1835,7 @@ void prints_draw()
         ui_photo_text(&fos_font_md, 360, 244, b, 0, 1);
         if (!pv_mode) ui_photo_text(&fos_font_sm, 360, 274, T("Develop the roll again to make it"), 0, 1);
         /* and why, when the darkroom couldn't */
-        const struct fos_lab_frame *m = pv_mode && pv_cur >= 1 && pv_cur <= FOS_MAX_FRAMES ? &pv_meta[pv_cur - 1] : 0;
+        const struct fos_lab_frame *m = pv_mode ? pv_meta_for(pv_cur) : 0;
         if (m && m->missing)
         {
             const char *base = strrchr(m->cr2, '/');
@@ -1851,7 +1871,7 @@ void prints_draw()
         int y = FOS_H - INFO_H;
         memset(&cv->px[y * cv->pitch], PX_PANEL, FOS_W * INFO_H);
         memset(&cv->px[y * cv->pitch], PX_LINE, FOS_W);
-        const struct fos_lab_frame *m = pv_cur >= 1 && pv_cur <= FOS_MAX_FRAMES ? &pv_meta[pv_cur - 1] : 0;
+        const struct fos_lab_frame *m = pv_meta_for(pv_cur);
         if (undev)
             snprintf(b, sizeof(b), "%s " T_DOT " %s", T("UNDEVELOPED"), fos_films[r->film].name);
         else

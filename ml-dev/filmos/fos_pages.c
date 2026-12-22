@@ -348,7 +348,7 @@ enum { IT_TOGGLE, IT_CHOICE, IT_FSTOP, IT_ACTION, IT_INFO, IT_LEVEL, IT_PAGE };
 
 /* the pages: Settings is the few things worth changing, the rest are a step
  * further in */
-enum { PAGE_LENS = PAGE_SETTINGS + 1, PAGE_ADVANCED, PAGE_SCREEN, PAGE_COUNT };
+enum { PAGE_PEAKING = PAGE_SETTINGS + 1, PAGE_LENS, PAGE_ADVANCED, PAGE_SCREEN, PAGE_COUNT };
 #define ACT_SCR_RESET 100               /* handled here, not by the port */
 /* the viewfinder style choice (always enabled; FS_HUD_STYLE 0..FOS_HUD_STYLES-1) */
 #define VS_FINDER     200
@@ -395,11 +395,7 @@ static const struct item settings_items[] =
     { N_("Shooting mode"), IT_CHOICE, FS_SHOOT_MODE, shootmode_choices, 2, N_("Av: aperture priority. M: full manual. Other modes are not supported.") },
     { N_("Metering mode"), IT_CHOICE, FS_METERING, metering_choices, 4, N_("How the camera measures light across the frame.") },
     { N_("Focus mode"), IT_CHOICE, FS_FOCUS_MODE, focusmode_choices, 3, N_("AF: autofocus. MF: manual focus. AF+MF: autofocus then fine-tune with ring.") },
-    { N_("Focus peaking"), IT_CHOICE, FS_PEAKING, peaking_choices, 3, N_("Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.") },
-    { N_("Peaking style"), IT_CHOICE, FS_PEAK_STYLE, peak_style_choices, 2, N_("Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.") },
-    { N_("Peaking colour"), IT_CHOICE, FS_PEAK_COLOR, peak_color_choices, 4, N_("Highlight colour for focus peaking dots in LiveView.") },
-    { N_("Peaking sensitivity"), IT_CHOICE, FS_PEAK_SENS, peak_sens_choices, 3, N_("Edge contrast threshold: High catches finer detail, Low shows strongest edges.") },
-    { N_("Peaking thickness"), IT_CHOICE, FS_PEAK_WIDTH, peak_width_choices, 3, N_("Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).") },
+    { N_("Focus peaking"), IT_PAGE, PAGE_PEAKING, 0, 0, N_("Style, colour, sensitivity and thickness.") },
     { N_("Release w/o lens"), IT_TOGGLE, FS_NO_LENS, 0, 0, N_("Canon C.Fn-7: allow shutter release with adapted manual lenses.") },
     { N_("Exposure simulation"), IT_TOGGLE, FS_EXPSIM, 0, 0, N_("On: LiveView shows the exposure you'll get. Off: bright, to focus a manual lens.") },
     { N_("Print size"), IT_CHOICE, FS_SIZE, size_choices, FOS_SIZES, N_("How big the darkroom develops. Bigger prints zoom in further and take longer.") },
@@ -413,6 +409,16 @@ static const struct item settings_items[] =
     { N_("About"), IT_INFO, -2, 0, 0, N_(FOS_NAME " by HNGSeries " T_DOT " Barlow typeface by Jeremy Tribby (SIL OFL)") },
     { N_("Support " FOS_NAME), IT_INFO, -3, 0, 0, N_("Scan the code with your phone to buy the developer a coffee.") },
     { N_("Language"), IT_CHOICE, FS_LANG, 0, FOS_NLANG + 1, N_("Auto: the language of the camera's own menu, where M" T_DOT "FILM has it.") },
+};
+
+/* i18n: md sm */
+static const struct item peaking_items[] =
+{
+    { N_("Focus peaking"), IT_CHOICE, FS_PEAKING, peaking_choices, 3, N_("Highlight sharp edges. MF: active in MF and while turning ring in AF+MF.") },
+    { N_("Peaking style"), IT_CHOICE, FS_PEAK_STYLE, peak_style_choices, 2, N_("Crisp colour: fine colour contour. Leica B&W: monochrome LiveView with colour peaking.") },
+    { N_("Peaking colour"), IT_CHOICE, FS_PEAK_COLOR, peak_color_choices, 4, N_("Highlight colour for focus peaking dots in LiveView.") },
+    { N_("Peaking sensitivity"), IT_CHOICE, FS_PEAK_SENS, peak_sens_choices, 3, N_("Edge contrast threshold: High catches finer detail, Low shows strongest edges.") },
+    { N_("Peaking thickness"), IT_CHOICE, FS_PEAK_WIDTH, peak_width_choices, 3, N_("Highlight dot size on in-focus edges: Thin (1px), Medium (2x2), Thick (3x3).") },
 };
 
 /* i18n: md sm */
@@ -459,6 +465,7 @@ static const struct item screen_items[] =
 static struct { const char *title; const char *sub; const struct item *items; int n; int parent; } pages[PAGE_COUNT] =   /* i18n: lg sm */
 {
     { N_("Settings"), N_("The viewfinder, the prints, the film mode"), settings_items, NITEMS(settings_items), -1 },
+    { N_("Focus peaking"), N_("Style, colour, sensitivity and thickness."), peaking_items, NITEMS(peaking_items), PAGE_SETTINGS },
     { N_("Manual lens"), N_("Aperture for adapted lenses"), lens_items, NITEMS(lens_items), PAGE_SETTINGS },
     { N_("Advanced"), N_("The details, and what you set once"), advanced_items, NITEMS(advanced_items), PAGE_SETTINGS },
     { N_("Screen colour"), N_("Live: the whole film OS changes as you go"), screen_items, NITEMS(screen_items), PAGE_ADVANCED },

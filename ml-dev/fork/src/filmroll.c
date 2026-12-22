@@ -187,6 +187,7 @@ static volatile int af_saw_focusing = 0;
 static volatile int af_locked_by_status = 0;
 static volatile int pal_fast_guard_until = 0;
 static volatile int wake_from_sleep = 0;
+static volatile int wake_shutter_req_ms = 0;
 static volatile int rec54_ignore_until = 0;
 static volatile int pending_rec54_ms = 0;
 static volatile int pending_rec54_ui = 0;
@@ -1495,12 +1496,28 @@ static void filmroll_shutdown_cleanup(void)
 static int film_ui_close()
 {
     photo_mode = 0;
-    if (ml_shutdown_requested || filmroll_lv_stop_seen || (!lv && !DISPLAY_IS_ON))
+    if (ml_shutdown_requested)
     {
-        /* Power-off / display-off exit from M-Film UI or Playback (even when
-         * Canon drops DISPLAY_IS_ON / lv ~250ms before PROP_TERMINATE_SHUT_REQ):
+        /* Power-off exit from M-Film UI or Playback:
          * lock black + fill BOTH buffers black BEFORE restoring Canon's palette. */
         filmroll_shutdown_cleanup();
+        vram_shown = 0;
+        canon_handover = 0;
+        return 0;
+    }
+    if (filmroll_lv_stop_seen || (!lv && !DISPLAY_IS_ON))
+    {
+        /* Display-off / auto-sleep / early power-off exit from M-Film UI:
+         * cleanly blank M-Film's custom-palette VRAM and restore Canon's palette
+         * + front buffer, WITHOUT latching shutdown_cleaned = 1 (so waking up
+         * from auto-sleep never permanently disables fos_port_present/palette!). */
+        peaking_bw_set(0);
+        peaking_drawn = 0;
+        peak_dirty_num = 0;
+        palette_black();
+        fill_both_vram_black();
+        palette_canon();
+        canon_gui_enable_front_buffer(0);
         vram_shown = 0;
         canon_handover = 0;
         return 0;
@@ -4717,17 +4734,26 @@ int handle_filmroll_keys(struct event *event)
      * or UNPRESS_HALFSHUTTER while DISPLAY_IS_ON == 0 during exposure or sleep wake freezes Canon! */
     if (is_passthrough_event(event, key))
     {
-        if (key == MODULE_KEY_PRESS_HALFSHUTTER)
+        if (key == MODULE_KEY_PRESS_HALFSHUTTER || key == MODULE_KEY_PRESS_FULLSHUTTER)
         {
             int now = get_ms_clock();
-            if (!DISPLAY_IS_ON || lv_paused)
+            if ((!DISPLAY_IS_ON || lv_paused) && !ml_shutdown_requested &&
+                job_state_ready_to_take_pic() && (now - last_shot_ms > 2500))
             {
                 idle_wakeup_reset_counters(event->param);
                 pending_rec54_ms = 0;
                 rec54_ignore_until = now + 2000;
-                if (lv_paused)
-                    wake_from_sleep = 1;
+                wake_from_sleep = 1;
+                if (!DISPLAY_IS_ON)
+                {
+                    wake_shutter_req_ms = now ? now : 1;
+                    fake_simple_button(MLEV_TURN_ON_DISPLAY);
+                }
             }
+        }
+        if (key == MODULE_KEY_PRESS_HALFSHUTTER)
+        {
+            int now = get_ms_clock();
 #if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
             icu_unlock_after_ms = now + 200;
             if (filmroll_icu_keys_active || gui_state == 6)
@@ -4780,6 +4806,22 @@ int handle_filmroll_keys(struct event *event)
         )
     {
         idle_wakeup_reset_counters(event->param);
+        if (wake_from_sleep)
+        {
+            /* Camera is in deep auto-sleep (e.g. EOS M gui=106): wake cleanly into
+             * LiveView first instead of racing open_ui() against sleep recovery. */
+            if (is_blocked_user_key(event, key) || key == MODULE_KEY_PLAY ||
+                key == MODULE_KEY_MENU || key == MODULE_KEY_TRASH || key == MODULE_KEY_REC)
+            {
+                pending_rec54_ms = 0;
+                rec54_ignore_until = ev_now + 2000;
+                wake_shutter_req_ms = ev_now ? ev_now : 1;
+                fake_simple_button(MLEV_TURN_ON_DISPLAY);
+                hud_dirty = 1;
+                return 0;
+            }
+            return 1;
+        }
         if (key == MODULE_KEY_PLAY)
         {
             af_adjust_mode = 0;
@@ -6362,9 +6404,30 @@ static void filmroll_task()
                     canon_gui_enable_front_buffer(1);
                 dbg("sleep: true auto-sleep detected (off >=2500ms), released ICU + front buffer");
             }
+            if (wake_shutter_req_ms && !ml_shutdown_requested && !ui_running && !canon_menu_allowed &&
+                job_state_ready_to_take_pic())
+            {
+                if (dnow - wake_shutter_req_ms > 2500)
+                {
+                    wake_shutter_req_ms = 0;
+                }
+                else if (dnow - wake_shutter_req_ms >= 150)
+                {
+                    static int last_wake_poke_ms = 0;
+                    if (!last_wake_poke_ms || dnow - last_wake_poke_ms >= 350)
+                    {
+                        last_wake_poke_ms = dnow;
+                        dbg("wake: forcing display on from auto-sleep (gui=%d lv=%d)", CURRENT_GUI_MODE, lv);
+                        if (CURRENT_GUI_MODE != 0) SetGUIRequestMode(0);
+                        if (!lv) force_liveview();
+                        fake_simple_button(MLEV_TURN_ON_DISPLAY);
+                    }
+                }
+            }
         }
         else
         {
+            wake_shutter_req_ms = 0;
             if (!prev_disp_on)
             {
                 prev_disp_on = 1;
@@ -6443,6 +6506,8 @@ static void filmroll_task()
                 icu_unlock_after_ms = wdone + 250;
 #endif
                 wake_from_sleep = 0;
+                wake_shutter_req_ms = 0;
+                filmroll_lv_stop_seen = 0;
                 if (lens_retracted_now())
                 {
                     dbg("wake: collapsible lens retracted, opening M-Film lens prompt");

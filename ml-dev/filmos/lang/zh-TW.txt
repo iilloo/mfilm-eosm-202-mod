@@ -1521,3 +1521,6 @@ Low battery warning
 
 Show a low-battery reminder in the viewfinder when power is low.
 電量偏低時在取景器中顯示電量不足。
+
+Style, colour, sensitivity and thickness.
+風格、顏色、靈敏度與粗細。

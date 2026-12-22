@@ -4344,34 +4344,13 @@ static unsigned int lv_key(struct event *event, unsigned int key, int count)
         return 0;
     }
 
-    /* PLAY: when play_lock is ON, open M-Film Prints (developed prints only);
-     * when play_lock is OFF, release HUD/ICU and allow Canon's native Playback
-     * so undeveloped frames on the SD card can also be viewed. */
+    /* PLAY: always open M-Film Prints (never Canon's native playback!).
+     * FS_PLAYLOCK=1 shows developed prints only; FS_PLAYLOCK=0 also previews
+     * undeveloped rolls inside M-Film's own Prints UI with an UNDEVELOPED badge. */
     if (key == MODULE_KEY_PLAY)
     {
         af_adjust_mode = 0;
         qmenu_open = 0;
-        if (!play_lock)
-        {
-            peaking_bw_set(0);
-            if (peak_dirty_num > 0)
-                peaking_erase_dirty(bmp_vram());
-            peaking_drawn = 0;
-#if defined(CONFIG_EOSM) && defined(CONFIG_PROP_REQUEST_CHANGE)
-            eosm_icu_keys_release(0, now);
-#endif
-            palette_canon();
-            clrscr();
-            canon_gui_enable_front_buffer(0);
-            if (DISPLAY_IS_ON) bmp_on();
-            canon_menu_allowed = 2;
-            canon_menu_seen = 0;
-            canon_menu_exiting = 0;
-            canon_menu_to_prints = 0;
-            canon_menu_opened_ms = now;
-            dbg("canon play: PLAY allowed (play_lock=0)");
-            return 1;
-        }
         open_ui(FOS_OPEN_PRINTS);
         return 0;
     }
@@ -4745,15 +4724,12 @@ int handle_filmroll_keys(struct event *event)
             bmp_off();
             canon_gui_disable_front_buffer();
         }
-        if (canon_menu_allowed == 1 && key == MODULE_KEY_PLAY && play_lock)
+        if (key == MODULE_KEY_PLAY)
         {
             canon_menu_to_prints = 1;
             return 0;
         }
-        if (canon_menu_seen &&
-            ((canon_menu_allowed == 1 && key == MODULE_KEY_MENU && CURRENT_GUI_MODE == GUIMODE_MENU) ||
-             (canon_menu_allowed == 2 && (key == MODULE_KEY_PLAY || key == MODULE_KEY_PRESS_HALFSHUTTER) &&
-              CURRENT_GUI_MODE == GUIMODE_PLAY)))
+        if (canon_menu_seen && key == MODULE_KEY_MENU && CURRENT_GUI_MODE == GUIMODE_MENU)
             canon_menu_exiting = 1;
         return 1;
     }
@@ -4855,15 +4831,6 @@ int handle_filmroll_keys(struct event *event)
         {
             af_adjust_mode = 0;
             qmenu_open = 0;
-            if (!play_lock)
-            {
-                canon_menu_allowed = 2;
-                canon_menu_seen = 0;
-                canon_menu_exiting = 0;
-                canon_menu_to_prints = 0;
-                canon_menu_opened_ms = ev_now;
-                return 1;
-            }
             open_ui(FOS_OPEN_PRINTS);
             return 0;
         }
@@ -5265,8 +5232,7 @@ static void canon_guard_step()
             open_ui(FOS_OPEN_PRINTS);
             return;
         }
-        if ((canon_menu_allowed == 1 && CURRENT_GUI_MODE == GUIMODE_MENU) ||
-            (canon_menu_allowed == 2 && CURRENT_GUI_MODE == GUIMODE_PLAY))
+        if (CURRENT_GUI_MODE == GUIMODE_MENU)
             canon_menu_seen = 1;
         /* Catch return from Canon menu the instant CURRENT_GUI_MODE drops to 0 (no wait
          * for display_idle!), hiding Canon's BMP overlay immediately so Canon LV never flashes. */

@@ -1362,6 +1362,7 @@ static int pv_state, pv_t, pv_next;
 static int pv_info, pv_info_t;
 static int pv_frames;                   /* frames on the roll */
 static int pv_have;                     /* pv_print holds a picture */
+static int pv_raw_preview;              /* 1 when showing an undeveloped CR2 preview */
 static int pv_dirty;                    /* the picture or the overlay changed */
 
 #define FADE_MS 180
@@ -1428,10 +1429,16 @@ static void pv_zoom_view(int *fx, int *fy, int *step, int *vw, int *vh)
     *step = s; *vw = w; *vh = h;
 }
 
+static int can_show_roll(const struct fos_lab_roll *r)
+{
+    if (has_prints(r)) return 1;
+    return !fos_port_get(FS_PLAYLOCK) && r->shot > 0;
+}
+
 static int prints_roll_at(int from, int dir)
 {
     for (int i = from; i >= 0 && i < nrolls; i += dir)
-        if (has_prints(&rolls[i])) return i;
+        if (can_show_roll(&rolls[i])) return i;
     return -1;
 }
 
@@ -1440,18 +1447,31 @@ static void pv_load()
     char path[64];
     if (pv_have) fos_print_free(&pv_print);
     pv_have = 0;
+    pv_raw_preview = 0;
     if (pv_roll < 0) return;
     const struct fos_lab_roll *r = &rolls[pv_roll];
-    fos_lab_print_path(path, sizeof(path), r->number, pv_mode ? pv_cur : 0);
-    pv_have = fos_print_load(path, &pv_print);
+    if (has_prints(r) || !pv_mode)
+    {
+        fos_lab_print_path(path, sizeof(path), r->number, pv_mode ? pv_cur : 0);
+        pv_have = fos_print_load(path, &pv_print);
+    }
+    if (!pv_have && pv_mode && !fos_port_get(FS_PLAYLOCK))
+    {
+        const struct fos_lab_frame *m = (pv_cur >= 1 && pv_cur <= FOS_MAX_FRAMES) ? &pv_meta[pv_cur - 1] : 0;
+        if (m && m->cr2[0] && !m->missing && !m->jpeg)
+        {
+            pv_have = fos_print_load_cr2_preview(m->cr2, &pv_print);
+            if (pv_have) pv_raw_preview = 1;
+        }
+    }
     if (!pv_have)
     {
         char msg[96];
-        snprintf(msg, sizeof(msg), "prints: can't load %s", path);
+        snprintf(msg, sizeof(msg), "prints: can't load roll %03d frame %d", r->number, pv_cur);
         fos_port_log(msg);
     }
     pv_note[0] = 0;
-    if (pv_have) pv_zoom_open();
+    if (pv_have && !pv_raw_preview) pv_zoom_open();
     else pv_zoom_close();
     pv_dirty = 1;
 }
@@ -1478,16 +1498,20 @@ static int first_print(const struct fos_lab_roll *r)
 static void pv_open_roll(int i)
 {
     pv_roll = i;
-    /* a roll whose sheet isn't there (developing stopped, or the battery ran out, #266, #270):
-     * its prints, from the first there is, rather than a black page */
+    /* a roll whose sheet isn't there (undeveloped roll when play_lock=0, or developing stopped):
+     * open directly in single-frame view; undeveloped rolls start on the latest shot. */
     pv_mode = i >= 0 && !rolls[i].sheet;
-    pv_cur = pv_mode ? first_print(&rolls[i]) : 1;
+    if (i >= 0 && !has_prints(&rolls[i]))
+        pv_cur = rolls[i].shot > 0 ? rolls[i].shot : 1;
+    else
+        pv_cur = pv_mode ? first_print(&rolls[i]) : 1;
     pv_frames = i >= 0 ? rolls[i].shot : 0;
     if (i >= 0) fos_lab_frames(rolls[i].number, pv_meta, FOS_MAX_FRAMES);
     if (pv_mode)
     {
         char msg[80];
-        snprintf(msg, sizeof(msg), "prints: roll %03d has no contact sheet: its prints, from frame %d", rolls[i].number, pv_cur);
+        snprintf(msg, sizeof(msg), "prints: roll %03d (%s) from frame %d",
+                 rolls[i].number, has_prints(&rolls[i]) ? "no sheet" : "undeveloped", pv_cur);
         fos_port_log(msg);
     }
 }
@@ -1497,10 +1521,11 @@ void prints_enter(int arg)
     pv_alone = (arg & PRINTS_ALONE) != 0;
     arg &= ~PRINTS_ALONE;
     pv_have = 0;
+    pv_raw_preview = 0;
     dark_mem();
     rescan();
     int i = arg ? roll_index(arg) : -1;
-    if (i < 0 || !has_prints(&rolls[i])) i = prints_roll_at(0, 1);
+    if (i < 0 || !can_show_roll(&rolls[i])) i = prints_roll_at(0, 1);
     pv_open_roll(i);
     pv_have = 0;
     pv_state = i >= 0 ? PV_WAIT : PV_NONE;
@@ -1595,7 +1620,7 @@ void prints_key(int k)
             break;
         }
         case FK_WHEEL_L: case FK_WHEEL_R:
-            if (pv_mode)
+            if (pv_mode && has_prints(&rolls[pv_roll]))
             {
                 /* into the print, from its middle; a print developed small has nothing more in it */
                 if (k == FK_WHEEL_L || !pv_have) break;
@@ -1625,6 +1650,13 @@ void prints_key(int k)
             }
             break;
         case FK_SET:
+            if (!rolls[pv_roll].sheet && pv_mode)
+            {
+                pv_info = !pv_info;
+                pv_info_t = 0;
+                pv_dirty = 1;
+                break;
+            }
             pv_mode = !pv_mode;
             pv_go(NEXT_LOAD);
             break;
@@ -1634,7 +1666,7 @@ void prints_key(int k)
             pv_dirty = 1;
             break;
         case FK_MENU:
-            if (pv_mode) { pv_mode = 0; pv_go(NEXT_LOAD); }
+            if (pv_mode && rolls[pv_roll].sheet) { pv_mode = 0; pv_go(NEXT_LOAD); }
             else pv_go(NEXT_BACK);
             break;
         case FK_PLAY:
@@ -1796,6 +1828,17 @@ void prints_draw()
         }
     }
     const struct fos_lab_roll *r = &rolls[pv_roll];
+    int undev = pv_raw_preview || !has_prints(r);
+    if (undev && !zoomed)
+    {
+        const char *tag = /* i18n: xs */ T("UNDEVELOPED");
+        int tw = fos_text_w(&fos_font_xs, tag, 0);
+        int bx = FOS_W - 20 - tw - 16, by = 16, bw = tw + 16, bh = 24;
+        for (int yy = by; yy < by + bh; yy++)
+            memset(&cv->px[yy * cv->pitch + bx], PX_PANEL, bw);
+        frame_rect(bx, by, bw, bh, PX_AMBER);
+        ui_photo_text(&fos_font_xs, bx + bw / 2, by + 17, tag, 1, 1);
+    }
     if (!pv_mode && pv_cur >= 1 && pv_cur <= FOS_SHEET_MAX)
     {
         int x, y;
@@ -1809,13 +1852,30 @@ void prints_draw()
         memset(&cv->px[y * cv->pitch], PX_PANEL, FOS_W * INFO_H);
         memset(&cv->px[y * cv->pitch], PX_LINE, FOS_W);
         const struct fos_lab_frame *m = pv_cur >= 1 && pv_cur <= FOS_MAX_FRAMES ? &pv_meta[pv_cur - 1] : 0;
-        snprintf(b, sizeof(b), T("ROLL %03d"), r->number);
+        if (undev)
+            snprintf(b, sizeof(b), "%s " T_DOT " %s", T("UNDEVELOPED"), fos_films[r->film].name);
+        else
+            snprintf(b, sizeof(b), T("ROLL %03d"), r->number);
         int x = 20 + ui_photo_text(&fos_font_xs, 20, y + 28, b, 1, 0);
-        snprintf(b, sizeof(b), T("%s " T_DOT " frame %d of %d"), fos_films[r->film].name, pv_cur, pv_frames);
-        x += 14 + ui_photo_text(&fos_font_sm, x + 14, y + 28, b, 0, 0);
-        snprintf(hb, sizeof(hb), /* i18n: xs */ T("SET SHEET   %s HIDE"), FOS_KEY_INFO);
+        if (undev)
+            snprintf(b, sizeof(b), T("ROLL %03d"), r->number);
+        else
+            snprintf(b, sizeof(b), T("%s " T_DOT " frame %d of %d"), fos_films[r->film].name, pv_cur, pv_frames);
+        if (undev)
+        {
+            char fbuf[48];
+            snprintf(fbuf, sizeof(fbuf), "%s " T_DOT " %d/%d", b, pv_cur, pv_frames);
+            x += 14 + ui_photo_text(&fos_font_sm, x + 14, y + 28, fbuf, 0, 0);
+        }
+        else
+            x += 14 + ui_photo_text(&fos_font_sm, x + 14, y + 28, b, 0, 0);
+        if (undev)
+            snprintf(hb, sizeof(hb), /* i18n: xs */ T("WHEEL ROLLS   %s HIDE"), FOS_KEY_INFO);
+        else
+            snprintf(hb, sizeof(hb), /* i18n: xs */ T("SET SHEET   %s HIDE"), FOS_KEY_INFO);
         const char *hint = pv_note[0] ? pv_note : zoomed ? T("ARROWS MOVE   SET OUT") :
-                           !pv_mode ? T("SET OPEN   WHEEL ROLLS") : pv_znsteps ? T("WHEEL ZOOM   SET SHEET") : hb;
+                           !pv_mode ? T("SET OPEN   WHEEL ROLLS") :
+                           undev ? hb : pv_znsteps ? T("WHEEL ZOOM   SET SHEET") : hb;
         const struct fos_font *hf = &fos_font_xs;
         int hint_w = fos_text_w(hf, hint, pv_note[0] ? 40 : 0);
 #ifdef FOS_BIGUI

@@ -1524,3 +1524,9 @@ Show a low-battery reminder in the viewfinder when power is low.
 
 Style, colour, sensitivity and thickness.
 风格、颜色、灵敏度与粗细。
+
+UNDEVELOPED
+未冲洗
+
+WHEEL ROLLS   %s HIDE
+转盘 胶卷   %s 隐藏

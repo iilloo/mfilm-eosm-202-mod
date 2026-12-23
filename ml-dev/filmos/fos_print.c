@@ -461,6 +461,533 @@ int fos_print_load_cr2_preview(const char *path, struct fos_print *p)
     return ok;
 }
 
+/* ---- Compact integer Baseline JPEG decoder for CR2 IFD1 160x120 thumbnails ---- */
+struct jdec_huff {
+    uint8_t fast_sym[256];
+    uint8_t fast_len[256];
+    int maxcode[17];
+    int delta[17];
+    uint8_t sym[256];
+};
+
+struct jdec {
+    uint16_t qt[4][64];
+    struct jdec_huff dc[2], ac[2];
+    int w, h, nc, ri;
+    struct { int id, hs, vs, qt, td, ta, pred; } c[3];
+    const uint8_t *src, *end;
+    uint32_t bitbuf;
+    int bitcnt;
+    int block[64];
+    uint8_t mcu[6][64];
+};
+
+static const uint8_t jdec_zz[64] = {
+     0,  1,  8, 16,  9,  2,  3, 10,
+    17, 24, 32, 25, 18, 11,  4,  5,
+    12, 19, 26, 33, 40, 48, 41, 34,
+    27, 20, 13,  6,  7, 14, 21, 28,
+    35, 42, 49, 56, 57, 50, 43, 36,
+    29, 22, 15, 23, 30, 37, 44, 51,
+    58, 59, 52, 45, 38, 31, 39, 46,
+    53, 60, 61, 54, 47, 55, 62, 63
+};
+
+static int jdec_build_huff(struct jdec_huff *h, const uint8_t *counts, const uint8_t *syms)
+{
+    memset(h->fast_len, 0, sizeof(h->fast_len));
+    int code = 0, k = 0;
+    for (int len = 1; len <= 16; len++)
+    {
+        int cnt = counts[len - 1];
+        if (k + cnt > 256) return 0;
+        h->delta[len] = k - code;
+        for (int i = 0; i < cnt; i++)
+        {
+            uint8_t s = syms[k++];
+            h->sym[k - 1] = s;
+            if (len <= 8)
+            {
+                int shift = 8 - len;
+                int base = code << shift;
+                int fill = 1 << shift;
+                for (int j = 0; j < fill; j++)
+                {
+                    h->fast_sym[base + j] = s;
+                    h->fast_len[base + j] = (uint8_t) len;
+                }
+            }
+            code++;
+        }
+        h->maxcode[len] = code;
+        code <<= 1;
+    }
+    return 1;
+}
+
+static void jdec_fill(struct jdec *d)
+{
+    while (d->bitcnt <= 24)
+    {
+        uint32_t b = 0;
+        if (d->src < d->end)
+        {
+            b = *d->src++;
+            if (b == 0xFF)
+            {
+                if (d->src < d->end && *d->src == 0x00)
+                    d->src++;
+                else
+                {
+                    d->src--;
+                    b = 0;
+                }
+            }
+        }
+        d->bitbuf |= b << (24 - d->bitcnt);
+        d->bitcnt += 8;
+    }
+}
+
+static int jdec_getbits(struct jdec *d, int n)
+{
+    if (!n) return 0;
+    if (d->bitcnt < n) jdec_fill(d);
+    int v = (int) (d->bitbuf >> (32 - n));
+    d->bitbuf <<= n;
+    d->bitcnt -= n;
+    return v;
+}
+
+static int jdec_extend(int v, int n)
+{
+    if (n && v < (1 << (n - 1))) v -= (1 << n) - 1;
+    return v;
+}
+
+static int jdec_huff_dec(struct jdec *d, const struct jdec_huff *h)
+{
+    if (d->bitcnt < 16) jdec_fill(d);
+    int idx = (int) (d->bitbuf >> 24);
+    int flen = h->fast_len[idx];
+    if (flen)
+    {
+        d->bitbuf <<= flen;
+        d->bitcnt -= flen;
+        return h->fast_sym[idx];
+    }
+    int code = 0;
+    for (int len = 1; len <= 16; len++)
+    {
+        code = (code << 1) | (int) (d->bitbuf >> 31);
+        d->bitbuf <<= 1;
+        d->bitcnt--;
+        if (code < h->maxcode[len])
+            return h->sym[code + h->delta[len]];
+    }
+    return -1;
+}
+
+static uint8_t jdec_clamp8(int v)
+{
+    if (v < 0) return 0;
+    if (v > 255) return 255;
+    return (uint8_t) v;
+}
+
+/* Loeffler 8x8 integer IDCT (12-bit fixed-point) */
+static void jdec_idct(const int *in, uint8_t *out)
+{
+    int tmp[64];
+    for (int i = 0; i < 8; i++)
+    {
+        int s0 = in[i * 8 + 0], s1 = in[i * 8 + 1], s2 = in[i * 8 + 2], s3 = in[i * 8 + 3];
+        int s4 = in[i * 8 + 4], s5 = in[i * 8 + 5], s6 = in[i * 8 + 6], s7 = in[i * 8 + 7];
+        if ((s1 | s2 | s3 | s4 | s5 | s6 | s7) == 0)
+        {
+            int dc = s0 << 2;
+            tmp[i * 8 + 0] = tmp[i * 8 + 1] = tmp[i * 8 + 2] = tmp[i * 8 + 3] = dc;
+            tmp[i * 8 + 4] = tmp[i * 8 + 5] = tmp[i * 8 + 6] = tmp[i * 8 + 7] = dc;
+            continue;
+        }
+        int p2 = s2, p3 = s6;
+        int p1 = (p2 + p3) * 2217;
+        int t2 = p1 + p3 * (-7567);
+        int t3 = p1 + p2 * 3135;
+        int t0 = (s0 + s4) << 12;
+        int t1 = (s0 - s4) << 12;
+        int x0 = t0 + t3 + 512;
+        int x3 = t0 - t3 + 512;
+        int x1 = t1 + t2 + 512;
+        int x2 = t1 - t2 + 512;
+
+        t0 = s7; t1 = s5; t2 = s3; t3 = s1;
+        p3 = t0 + t2; int p4 = t1 + t3;
+        p1 = t0 + t3; p2 = t1 + t2;
+        int p5 = (p3 + p4) * 4816;
+        t0 = t0 * 1223; t1 = t1 * 8410; t2 = t2 * 12586; t3 = t3 * 6149;
+        p1 = p5 + p1 * (-3685);
+        p2 = p5 + p2 * (-10497);
+        p3 = p3 * (-8034);
+        p4 = p4 * (-1597);
+        t3 += p1 + p4;
+        t2 += p2 + p3;
+        t1 += p2 + p4;
+        t0 += p1 + p3;
+
+        tmp[i * 8 + 0] = (x0 + t3) >> 10;
+        tmp[i * 8 + 7] = (x0 - t3) >> 10;
+        tmp[i * 8 + 1] = (x1 + t2) >> 10;
+        tmp[i * 8 + 6] = (x1 - t2) >> 10;
+        tmp[i * 8 + 2] = (x2 + t1) >> 10;
+        tmp[i * 8 + 5] = (x2 - t1) >> 10;
+        tmp[i * 8 + 3] = (x3 + t0) >> 10;
+        tmp[i * 8 + 4] = (x3 - t0) >> 10;
+    }
+    for (int i = 0; i < 8; i++)
+    {
+        int s0 = tmp[0 * 8 + i], s1 = tmp[1 * 8 + i], s2 = tmp[2 * 8 + i], s3 = tmp[3 * 8 + i];
+        int s4 = tmp[4 * 8 + i], s5 = tmp[5 * 8 + i], s6 = tmp[6 * 8 + i], s7 = tmp[7 * 8 + i];
+        int p2 = s2, p3 = s6;
+        int p1 = (p2 + p3) * 2217;
+        int t2 = p1 + p3 * (-7567);
+        int t3 = p1 + p2 * 3135;
+        int t0 = (s0 + s4) << 12;
+        int t1 = (s0 - s4) << 12;
+        int x0 = t0 + t3 + 65536 + (128 << 17);
+        int x3 = t0 - t3 + 65536 + (128 << 17);
+        int x1 = t1 + t2 + 65536 + (128 << 17);
+        int x2 = t1 - t2 + 65536 + (128 << 17);
+
+        t0 = s7; t1 = s5; t2 = s3; t3 = s1;
+        p3 = t0 + t2; int p4 = t1 + t3;
+        p1 = t0 + t3; p2 = t1 + t2;
+        int p5 = (p3 + p4) * 4816;
+        t0 = t0 * 1223; t1 = t1 * 8410; t2 = t2 * 12586; t3 = t3 * 6149;
+        p1 = p5 + p1 * (-3685);
+        p2 = p5 + p2 * (-10497);
+        p3 = p3 * (-8034);
+        p4 = p4 * (-1597);
+        t3 += p1 + p4;
+        t2 += p2 + p3;
+        t1 += p2 + p4;
+        t0 += p1 + p3;
+
+        out[0 * 8 + i] = jdec_clamp8((x0 + t3) >> 17);
+        out[7 * 8 + i] = jdec_clamp8((x0 - t3) >> 17);
+        out[1 * 8 + i] = jdec_clamp8((x1 + t2) >> 17);
+        out[6 * 8 + i] = jdec_clamp8((x1 - t2) >> 17);
+        out[2 * 8 + i] = jdec_clamp8((x2 + t1) >> 17);
+        out[5 * 8 + i] = jdec_clamp8((x2 - t1) >> 17);
+        out[3 * 8 + i] = jdec_clamp8((x3 + t0) >> 17);
+        out[4 * 8 + i] = jdec_clamp8((x3 - t0) >> 17);
+    }
+}
+
+static int jdec_block(struct jdec *d, int ci, uint8_t *out)
+{
+    const uint16_t *qt = d->qt[d->c[ci].qt];
+    int s = jdec_huff_dec(d, &d->dc[d->c[ci].td]);
+    if (s < 0 || s > 11) return 0;
+    int diff = jdec_extend(jdec_getbits(d, s), s);
+    d->c[ci].pred += diff;
+    memset(d->block, 0, sizeof(d->block));
+    d->block[0] = d->c[ci].pred * (int) qt[0];
+    int k = 1;
+    while (k < 64)
+    {
+        int rs = jdec_huff_dec(d, &d->ac[d->c[ci].ta]);
+        if (rs < 0) return 0;
+        if (rs == 0) break;
+        int run = rs >> 4;
+        int sz = rs & 0x0F;
+        if (sz == 0)
+        {
+            if (run == 15) { k += 16; continue; }
+            break;
+        }
+        k += run;
+        if (k >= 64) return 0;
+        int v = jdec_extend(jdec_getbits(d, sz), sz);
+        d->block[jdec_zz[k]] = v * (int) qt[jdec_zz[k]];
+        k++;
+    }
+    jdec_idct(d->block, out);
+    return 1;
+}
+
+static int jdec_baseline_rgb(struct jdec *d, const uint8_t *jpg, int len,
+                             uint8_t *rgb, int max_w, int max_h, int *ow, int *oh)
+{
+    if (len < 16 || jpg[0] != 0xFF || jpg[1] != 0xD8) return 0;
+    memset(d, 0, sizeof(*d));
+    const uint8_t *p = jpg + 2;
+    const uint8_t *end = jpg + len;
+    int have_sof = 0, have_sos = 0;
+
+    while (p + 2 <= end)
+    {
+        if (*p++ != 0xFF) continue;
+        while (p < end && *p == 0xFF) p++;
+        if (p >= end) break;
+        uint8_t m = *p++;
+        if (m == 0xD9) break;
+        if (m == 0xD8 || m == 0x01 || (m >= 0xD0 && m <= 0xD7)) continue;
+        if (p + 2 > end) return 0;
+        int seglen = ((int) p[0] << 8) | p[1];
+        if (seglen < 2 || p + seglen > end) return 0;
+        const uint8_t *q = p + 2;
+        const uint8_t *qend = p + seglen;
+
+        if (m == 0xDB) /* DQT */
+        {
+            while (q < qend)
+            {
+                int pq = *q >> 4, tq = *q & 0x0F;
+                q++;
+                if (tq >= 4 || pq != 0 || q + 64 > qend) return 0;
+                for (int i = 0; i < 64; i++) d->qt[tq][jdec_zz[i]] = q[i];
+                q += 64;
+            }
+        }
+        else if (m == 0xC4) /* DHT */
+        {
+            while (q < qend)
+            {
+                int tc = *q >> 4, th = *q & 0x0F;
+                q++;
+                if (tc > 1 || th > 1 || q + 16 > qend) return 0;
+                const uint8_t *cnts = q;
+                q += 16;
+                int tot = 0;
+                for (int i = 0; i < 16; i++) tot += cnts[i];
+                if (q + tot > qend) return 0;
+                if (!jdec_build_huff(tc ? &d->ac[th] : &d->dc[th], cnts, q)) return 0;
+                q += tot;
+            }
+        }
+        else if (m == 0xDD) /* DRI */
+        {
+            if (seglen < 4) return 0;
+            d->ri = ((int) q[0] << 8) | q[1];
+        }
+        else if (m == 0xC0) /* SOF0 baseline */
+        {
+            if (q + 6 > qend || q[0] != 8) return 0;
+            d->h = ((int) q[1] << 8) | q[2];
+            d->w = ((int) q[3] << 8) | q[4];
+            d->nc = q[5];
+            if (d->w <= 0 || d->h <= 0 || d->w > max_w || d->h > max_h || (d->nc != 1 && d->nc != 3))
+                return 0;
+            if (q + 6 + 3 * d->nc > qend) return 0;
+            for (int i = 0; i < d->nc; i++)
+            {
+                d->c[i].id = q[6 + 3 * i];
+                d->c[i].hs = q[7 + 3 * i] >> 4;
+                d->c[i].vs = q[7 + 3 * i] & 0x0F;
+                d->c[i].qt = q[8 + 3 * i];
+                if (d->c[i].hs < 1 || d->c[i].hs > 2 || d->c[i].vs < 1 || d->c[i].vs > 2 || d->c[i].qt >= 4)
+                    return 0;
+            }
+            if (d->nc == 3 && (d->c[1].hs != 1 || d->c[1].vs != 1 || d->c[2].hs != 1 || d->c[2].vs != 1))
+                return 0;
+            have_sof = 1;
+        }
+        else if (m == 0xDA) /* SOS */
+        {
+            if (!have_sof || q + 1 + 2 * d->nc > qend || q[0] != d->nc) return 0;
+            for (int i = 0; i < d->nc; i++)
+            {
+                int id = q[1 + 2 * i];
+                int td = q[2 + 2 * i] >> 4;
+                int ta = q[2 + 2 * i] & 0x0F;
+                if (td > 1 || ta > 1) return 0;
+                for (int j = 0; j < d->nc; j++)
+                    if (d->c[j].id == id) { d->c[j].td = td; d->c[j].ta = ta; }
+            }
+            d->src = qend;
+            d->end = end;
+            d->bitbuf = 0;
+            d->bitcnt = 0;
+            have_sos = 1;
+            break;
+        }
+        p = qend;
+    }
+
+    if (!have_sof || !have_sos) return 0;
+    int hs = d->c[0].hs, vs = d->c[0].vs;
+    int mcu_w = hs * 8, mcu_h = vs * 8;
+    int mx_cnt = (d->w + mcu_w - 1) / mcu_w;
+    int my_cnt = (d->h + mcu_h - 1) / mcu_h;
+    int ny = hs * vs;
+    int mcu_idx = 0;
+
+    for (int my = 0; my < my_cnt; my++)
+    {
+        for (int mx = 0; mx < mx_cnt; mx++)
+        {
+            if (d->ri && mcu_idx > 0 && (mcu_idx % d->ri) == 0)
+            {
+                d->bitbuf = 0;
+                d->bitcnt = 0;
+                while (d->src + 1 < d->end && d->src[0] != 0xFF) d->src++;
+                if (d->src + 1 < d->end && d->src[0] == 0xFF && d->src[1] >= 0xD0 && d->src[1] <= 0xD7)
+                    d->src += 2;
+                d->c[0].pred = d->c[1].pred = d->c[2].pred = 0;
+            }
+            for (int b = 0; b < ny; b++)
+                if (!jdec_block(d, 0, d->mcu[b])) return 0;
+            if (d->nc == 3)
+            {
+                if (!jdec_block(d, 1, d->mcu[ny])) return 0;
+                if (!jdec_block(d, 2, d->mcu[ny + 1])) return 0;
+            }
+            mcu_idx++;
+
+            int x0 = mx * mcu_w, y0 = my * mcu_h;
+            int pw = d->w - x0; if (pw > mcu_w) pw = mcu_w;
+            int ph = d->h - y0; if (ph > mcu_h) ph = mcu_h;
+            for (int py = 0; py < ph; py++)
+            {
+                uint8_t *dst = rgb + ((y0 + py) * d->w + x0) * 3;
+                int by = (py >> 3) * hs;
+                int cy = (vs == 2) ? (py >> 1) : py;
+                for (int px = 0; px < pw; px++)
+                {
+                    int bi = by + (px >> 3);
+                    int yv = d->mcu[bi][(py & 7) * 8 + (px & 7)];
+                    if (d->nc == 1)
+                    {
+                        dst[0] = dst[1] = dst[2] = (uint8_t) yv;
+                    }
+                    else
+                    {
+                        int cx = (hs == 2) ? (px >> 1) : px;
+                        int cb = (int) d->mcu[ny][cy * 8 + cx] - 128;
+                        int cr = (int) d->mcu[ny + 1][cy * 8 + cx] - 128;
+                        int rv = yv + ((359 * cr) >> 8);
+                        int gv = yv - ((88 * cb + 183 * cr) >> 8);
+                        int bv = yv + ((454 * cb) >> 8);
+                        dst[0] = jdec_clamp8(rv);
+                        dst[1] = jdec_clamp8(gv);
+                        dst[2] = jdec_clamp8(bv);
+                    }
+                    dst += 3;
+                }
+            }
+        }
+    }
+    *ow = d->w;
+    *oh = d->h;
+    return 1;
+}
+
+static int cr2_parse_ifd1_thumb(void *f, uint8_t *ifdbuf, int *orient_out,
+                                unsigned *jpg_off_out, unsigned *jpg_len_out)
+{
+    uint8_t hdr[16];
+    if (fos_port_read(f, hdr, 16) != 16 || hdr[0] != 'I' || hdr[1] != 'I' || u16le(hdr + 2) != 42)
+        return 0;
+
+    unsigned ifd = u32le(hdr + 4);
+    int orient = 1;
+    unsigned joff = 0, jlen = 0;
+
+    for (int idx = 0; idx < 2 && ifd; idx++)
+    {
+        uint8_t cntb[2];
+        if (fos_port_seek(f, (int) ifd) < 0 || fos_port_read(f, cntb, 2) != 2) { ifd = 0; break; }
+        int n = u16le(cntb);
+        if (n <= 0 || n > 128) { ifd = 0; break; }
+        int ifd_bytes = n * 12 + 4;
+        if (ifdbuf)
+        {
+            if (fos_port_read(f, ifdbuf, ifd_bytes) != ifd_bytes) { ifd = 0; break; }
+            for (int i = 0; i < n; i++)
+            {
+                const uint8_t *ent = ifdbuf + i * 12;
+                int tag = u16le(ent);
+                unsigned val = u32le(ent + 8);
+                if (idx == 0 && tag == 274) orient = (int) (val & 0xFFFFu);
+                if (idx == 1)
+                {
+                    if (tag == 513) joff = val;
+                    else if (tag == 514) jlen = val;
+                }
+            }
+            ifd = u32le(ifdbuf + n * 12);
+        }
+        else
+        {
+            uint8_t ent[12];
+            for (int i = 0; i < n; i++)
+            {
+                if (fos_port_read(f, ent, 12) != 12) { ifd = 0; break; }
+                int tag = u16le(ent);
+                unsigned val = u32le(ent + 8);
+                if (idx == 0 && tag == 274) orient = (int) (val & 0xFFFFu);
+                if (idx == 1)
+                {
+                    if (tag == 513) joff = val;
+                    else if (tag == 514) jlen = val;
+                }
+            }
+            uint8_t nextb[4];
+            if (fos_port_read(f, nextb, 4) != 4) break;
+            ifd = u32le(nextb);
+        }
+    }
+
+    if (!joff || jlen < 64 || jlen > 65536) return 0;
+    *orient_out = orient;
+    *jpg_off_out = joff;
+    *jpg_len_out = jlen;
+    return 1;
+}
+
+static void cr2_blit_rgb_rect(const uint8_t *rgb, int sw, int sh, int orient,
+                              uint8_t *dst_buf, int dst_pitch,
+                              int bx, int by, int bw, int bh)
+{
+    int portrait = (orient == 6 || orient == 8);
+    int dw = portrait ? (bh * sh / sw) : bw;
+    if (dw > bw) dw = bw;
+    if (dw < 1) dw = 1;
+    int dx0 = bx + (bw - dw) / 2;
+
+    for (int dy = 0; dy < bh; dy++)
+    {
+        uint8_t *dst = dst_buf + (by + dy) * dst_pitch + dx0;
+        for (int dx = 0; dx < dw; dx++)
+        {
+            int sx, sy;
+            if (orient == 6)
+            {
+                sx = dy * sw / bh;
+                sy = sh - 1 - (dx * sh / dw);
+            }
+            else if (orient == 8)
+            {
+                sx = sw - 1 - (dy * sw / bh);
+                sy = dx * sh / dw;
+            }
+            else if (orient == 3)
+            {
+                sx = sw - 1 - (dx * sw / dw);
+                sy = sh - 1 - (dy * sh / bh);
+            }
+            else
+            {
+                sx = dx * sw / dw;
+                sy = dy * sh / bh;
+            }
+            const uint8_t *q = rgb + (sy * sw + sx) * 3;
+            dst[dx] = cr2_quant(q[0], q[1], q[2], dx0 + dx, by + dy);
+        }
+    }
+}
+
 int fos_print_load_cr2_sheet(const char *const *paths, int count, struct fos_print *p)
 {
     memset(p, 0, sizeof(*p));
@@ -475,13 +1002,11 @@ int fos_print_load_cr2_sheet(const char *const *paths, int count, struct fos_pri
     p->w = FOS_PRINT_W;
 
     uint8_t *ifdbuf = fos_port_alloc(128 * 12 + 4);
-    int rowbuf_cap = 512 * 1024;
+    struct jdec *jd = fos_port_alloc((int) sizeof(*jd));
+    uint8_t *jbuf = fos_port_alloc(65536);
+    uint8_t *rgb = fos_port_alloc(320 * 240 * 3);
     uint8_t *rowbuf = 0;
-    while (rowbuf_cap >= 16 * 1024 && !rowbuf)
-    {
-        rowbuf = fos_port_alloc(rowbuf_cap);
-        if (!rowbuf) rowbuf_cap >>= 1;
-    }
+    int rowbuf_cap = 0;
 
     int rows = (count + 5) / 6;
     int y0 = (FOS_PRINT_H - rows * FOS_THUMB_H) / 2;
@@ -491,21 +1016,55 @@ int fos_print_load_cr2_sheet(const char *const *paths, int count, struct fos_pri
         int cx = (i % 6) * FOS_THUMB_W + FOS_SHEET_FX;
         int cy = y0 + (i / 6) * FOS_THUMB_H + FOS_SHEET_FY;
         int done = 0;
-        if (paths && paths[i] && paths[i][0] && rowbuf)
+        if (paths && paths[i] && paths[i][0])
         {
             void *f = fos_port_open(paths[i], 0);
             if (f)
             {
-                int orient = 1, w = 0, h = 0;
-                unsigned strip_off = 0, strip_len = 0;
-                if (cr2_parse_ifd(f, ifdbuf, &orient, &w, &h, &strip_off, &strip_len))
+                /* Fast path: CR2 IFD1 160x120 JPEG thumbnail (~14 KB, ~15x faster than IFD2) */
+                if (jd && jbuf && rgb)
                 {
-                    int row_bytes = w * 6;
-                    int chunk_rows = rowbuf_cap / row_bytes;
-                    if (chunk_rows > h) chunk_rows = h;
-                    if (chunk_rows >= 1)
-                        done = cr2_render_rect(f, strip_off, w, h, orient, rowbuf, chunk_rows,
-                                               p->px, FOS_PRINT_W, cx, cy, FOS_SHEET_FW, FOS_SHEET_FH, 0, 0);
+                    int orient = 1;
+                    unsigned joff = 0, jlen = 0;
+                    if (cr2_parse_ifd1_thumb(f, ifdbuf, &orient, &joff, &jlen) &&
+                        fos_port_seek(f, (int) joff) >= 0 &&
+                        fos_port_read(f, jbuf, (int) jlen) == (int) jlen)
+                    {
+                        int jw = 0, jh = 0;
+                        if (jdec_baseline_rgb(jd, jbuf, (int) jlen, rgb, 320, 240, &jw, &jh))
+                        {
+                            cr2_blit_rgb_rect(rgb, jw, jh, orient,
+                                              p->px, FOS_PRINT_W, cx, cy, FOS_SHEET_FW, FOS_SHEET_FH);
+                            done = 1;
+                        }
+                    }
+                }
+                /* Fallback: IFD2 uncompressed RGB preview */
+                if (!done && fos_port_seek(f, 0) >= 0)
+                {
+                    int orient = 1, w = 0, h = 0;
+                    unsigned strip_off = 0, strip_len = 0;
+                    if (cr2_parse_ifd(f, ifdbuf, &orient, &w, &h, &strip_off, &strip_len))
+                    {
+                        if (!rowbuf)
+                        {
+                            rowbuf_cap = 256 * 1024;
+                            while (rowbuf_cap >= 16 * 1024 && !rowbuf)
+                            {
+                                rowbuf = fos_port_alloc(rowbuf_cap);
+                                if (!rowbuf) rowbuf_cap >>= 1;
+                            }
+                        }
+                        if (rowbuf)
+                        {
+                            int row_bytes = w * 6;
+                            int chunk_rows = rowbuf_cap / row_bytes;
+                            if (chunk_rows > h) chunk_rows = h;
+                            if (chunk_rows >= 1)
+                                done = cr2_render_rect(f, strip_off, w, h, orient, rowbuf, chunk_rows,
+                                                       p->px, FOS_PRINT_W, cx, cy, FOS_SHEET_FW, FOS_SHEET_FH, 0, 0);
+                        }
+                    }
                 }
                 fos_port_close(f);
             }
@@ -521,6 +1080,9 @@ int fos_print_load_cr2_sheet(const char *const *paths, int count, struct fos_pri
     }
 
     fos_port_free(rowbuf);
+    fos_port_free(rgb);
+    fos_port_free(jbuf);
+    fos_port_free(jd);
     fos_port_free(ifdbuf);
     return 1;
 }

@@ -1001,8 +1001,16 @@ static void palette_fade_to_black(void)
 {
     if (!page_fade)
     {
-        if (!DISPLAY_IS_ON || ml_shutdown_requested) return;
-        palette_black();
+        /* 6-step (~15 ms, < 1 LCD frame) anti-tear snap: perceptually instant
+         * with no visible fade animation, while eliminating the sharp mid-scanout
+         * top/bottom split on DIGIC 5's single-buffered LCD_Palette. */
+        static const uint8_t snap_in[6] = { 12, 24, 36, 48, 57, 63 };
+        for (int s = 0; s < 6; s++)
+        {
+            if (!DISPLAY_IS_ON || ml_shutdown_requested) return;
+            palette_blend_black(snap_in[s]);
+            if (s < 5) delay_us_20bit(3000u);
+        }
         return;
     }
     for (int p = 3; p <= 63; p += 3)
@@ -1074,6 +1082,17 @@ static void palette_fade_from_black(void)
 {
     if (!page_fade)
     {
+        static const uint8_t snap_out[5] = { 51, 39, 27, 15, 6 };
+        for (int s = 0; s < 5; s++)
+        {
+            if (!DISPLAY_IS_ON || ml_shutdown_requested)
+            {
+                palette_canon();
+                return;
+            }
+            palette_blend_black(snap_out[s]);
+            delay_us_20bit(3000u);
+        }
         palette_canon();
         hud_palette_ensure_opaque(0);
         return;

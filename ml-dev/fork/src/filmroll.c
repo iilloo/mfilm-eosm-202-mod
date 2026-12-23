@@ -896,114 +896,55 @@ static void delay_us_20bit(uint32_t us)
 static int hw_vram_slot = 0;
 static int hw_vram_active = 0;
 static int hw_pal_all_black = 0;
+static int hw_pal_latch_pending = 0;
 
 /* Wait until any pending DIGIC 5 DispDev register latch (0xC0F14078 bit 0)
- * has completed at VBlank. Verified on EOS M 2.0.2 hardware & ROM1.BIN
- * (0xFF129FBC..0xFF12A09C):
- * - 0xC0F140D0/D4 (BMP VRAM address) is shadow-latched by 0xC0F14078 at VBlank.
- * - 0xC0F143F8 (Palette Bank Select) takes effect IMMEDIATELY on the bus, so
- *   Canon's VdInterruptHandler writes it strictly INSIDE VBlank.
- * Arming 0xC0F14078 = 1 and waiting for bit 0 to self-clear wakes us at the
- * start of VBlank, so writing 0xC0F143F8 right after hw_wait_latch_done()
- * flips the palette bank cleanly inside VBlank AND in exact lockstep with any
- * pending BMP VRAM flip from fos_port_present() (zero mid-scanout tearing). */
+ * has completed at hardware VBlank. Verified from EOS M 2.0.2 ROM1.BIN
+ * (0xFF129FBC + 0xFF12A6D4..0xFF12A6E0 / 0xFF12CACC..0xFF12CAD8):
+ * - BOTH 0xC0F140D0/D4 (BMP VRAM address) AND 0xC0F143F8 (Palette Bank Select)
+ *   are shadow-latched atomically on VBlank when 0xC0F14078 = 1 is written AFTER
+ *   updating the inactive palette bank and 0xC0F143F8.
+ * - Waiting for bit 0 to clear before rewriting the inactive bank guarantees we
+ *   never overwrite the live scanout bank (zero horizontal tearing, zero 40 ms stall). */
 static uint32_t hw_last_vblank_us = 0;
 static int hw_vblank_valid = 0;
 
 static void hw_wait_latch_done(void)
 {
     static int vsync_logged = 0;
-    if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned) return;
-    if (!((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u)) return;
-    uint32_t t0 = GET_DIGIC_TIMER();
-    while (((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u) &&
-           ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < 40000u)
+    if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned)
     {
+        hw_pal_latch_pending = 0;
+        return;
     }
     if (!((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u))
     {
-        hw_last_vblank_us = GET_DIGIC_TIMER();
-        hw_vblank_valid = 1;
+        hw_pal_latch_pending = 0;
+        return;
     }
-    if (!vsync_logged)
+    uint32_t t0 = GET_DIGIC_TIMER();
+    while (((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u) &&
+           ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < 45000u)
     {
-        vsync_logged = 1;
-        dbg("vsync: latch-done dt=%d us", (int) ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu));
+    }
+    uint32_t now = GET_DIGIC_TIMER();
+    hw_pal_latch_pending = 0;
+    if (!((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u))
+    {
+        int period = hw_vblank_valid ? (int) ((now - hw_last_vblank_us) & 0xFFFFFu) : 0;
+        hw_last_vblank_us = now;
+        hw_vblank_valid = 1;
+        if (vsync_logged < 2 && (vsync_logged == 0 || (period > 5000 && period < 80000)))
+        {
+            vsync_logged++;
+            dbg("vsync: latch-ok dt=%d us period=%d us", (int) ((now - t0) & 0xFFFFFu), period);
+        }
     }
 }
 
 static int hw_pal_active_bank(void)
 {
     return (int) ((*(volatile uint32_t *) DIGIC5_PAL_BANK_SEL) & 1u);
-}
-
-static int hw_pal_begin_inactive(void)
-{
-    /* Calibrate 60 Hz VBlank phase if stale (and no BMP flip is already armed)
-     * so even the first frame of a transition hits the CLI VBlank window cleanly. */
-    if (DISPLAY_IS_ON && !ml_shutdown_requested && !shutdown_cleaned &&
-        !((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u))
-    {
-        uint32_t since = (GET_DIGIC_TIMER() - hw_last_vblank_us) & 0xFFFFFu;
-        if (!hw_vblank_valid || since >= 25000u)
-        {
-            *(volatile uint32_t *) DIGIC5_DISP_LATCH = 1u;
-            hw_wait_latch_done();
-        }
-    }
-    return (hw_pal_active_bank() ^ 1) ? 0x300 : 0;
-}
-
-static void hw_pal_commit_bank(int off)
-{
-    if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned)
-    {
-        *(volatile uint32_t *) DIGIC5_PAL_BANK_SEL = off ? 1u : 0u;
-        return;
-    }
-    if (!((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u))
-        *(volatile uint32_t *) DIGIC5_DISP_LATCH = 1u;
-
-    /* Spin with IRQs enabled until ~1.6 ms before expected VBlank, then hold
-     * a short (<= 2.5 ms) CLI critical section so Canon's VdInterruptHandler
-     * / GUI tasks cannot preempt ui_task between 0xC0F14078 clearing and
-     * 0xC0F143F8 flipping (zero mid-scanout tearing). */
-    uint32_t now = GET_DIGIC_TIMER();
-    uint32_t since = (now - hw_last_vblank_us) & 0xFFFFFu;
-    if (hw_vblank_valid && since < 25000u)
-    {
-        uint32_t t0 = now;
-        while (((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u) &&
-               ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < 40000u)
-        {
-            uint32_t el = (GET_DIGIC_TIMER() - hw_last_vblank_us) & 0xFFFFFu;
-            if (el >= 15000u)
-            {
-                uint32_t old = cli();
-                uint32_t c0 = GET_DIGIC_TIMER();
-                while (((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u) &&
-                       ((GET_DIGIC_TIMER() - c0) & 0xFFFFFu) < 2500u)
-                {
-                }
-                if (!((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u))
-                {
-                    *(volatile uint32_t *) DIGIC5_PAL_BANK_SEL = off ? 1u : 0u;
-                    hw_last_vblank_us = GET_DIGIC_TIMER();
-                    hw_vblank_valid = 1;
-                    sei(old);
-                    return;
-                }
-                sei(old);
-                break;
-            }
-        }
-    }
-    hw_wait_latch_done();
-    uint32_t old = cli();
-    *(volatile uint32_t *) DIGIC5_PAL_BANK_SEL = off ? 1u : 0u;
-    hw_last_vblank_us = GET_DIGIC_TIMER();
-    hw_vblank_valid = 1;
-    sei(old);
 }
 
 static uint8_t *hw_vram_front(void)
@@ -1027,9 +968,7 @@ static void hw_vram_restore(void)
     hw_vram_slot = 0;
     hw_vram_active = 0;
 }
-#endif
 
-#ifdef CONFIG_EOSM
 static uint32_t canon_pal_saved[256];
 static int canon_pal_ready = 0;
 
@@ -1041,39 +980,30 @@ static void canon_pal_ensure_saved(void)
     canon_pal_ready = 1;
 }
 
-/* Commit a 255-entry palette via Canon's native VBlank ISR (0xFF129FBC in ROM1.BIN):
- * writing entries into LCD_Palette[3*i + 2] and arming dirty flag LCD_Palette[1] = 1
- * causes Canon's VdInterruptHandler to copy all 256 entries into the inactive hardware
- * bank and flip 0xC0F143F8 atomically INSIDE the real hardware VBlank IRQ. */
-static void hw_pal_commit_table(const uint32_t *entries)
+/* Commit a 255-entry palette using Canon's exact EOS M 2.0.2 DispDev sequence
+ * (verified in ROM1.BIN 0xFF129FBC + 0xFF12A6E0):
+ * 1. If a previous palette bank flip is still pending in 0xC0F14078, wait for
+ *    hardware VBlank so the inactive bank is guaranteed off-screen. (If only a
+ *    VRAM flip from fos_port_present() is pending, do NOT wait so VRAM + palette
+ *    latch together on the exact same VBlank edge!)
+ * 2. Write 255 entries into the inactive hardware bank (0xC0F14400 or 0xC0F14800).
+ * 3. Write the new bank index into 0xC0F143F8, THEN write 1 to 0xC0F14078.
+ * 4. If wait_done != 0, wait for VBlank so the new palette is active on screen
+ *    before the caller wipes VRAM or mirrors the other bank. */
+static void hw_pal_commit_table(const uint32_t *entries, int wait_done)
 {
-    static int isr_logged = 0;
     if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned) return;
-    volatile uint32_t *pal = (volatile uint32_t *) LCD_Palette;
-    uint32_t t0 = GET_DIGIC_TIMER();
-    while (pal[1] && ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < 40000u)
-        msleep(1);
+    if (hw_pal_latch_pending)
+        hw_wait_latch_done();
+    int new_bank = hw_pal_active_bank() ^ 1;
+    int bank_off = new_bank ? 0x300 : 0;
     for (int i = 0; i < 255; i++)
-        pal[3 * i + 2] = entries[i];
-    pal[1] = 1u;
-    uint32_t t1 = GET_DIGIC_TIMER();
-    while (pal[1] && ((GET_DIGIC_TIMER() - t1) & 0xFFFFFu) < 40000u)
-    {
-    }
-    int done_by_isr = (pal[1] == 0u);
-    if (!isr_logged)
-    {
-        isr_logged = 1;
-        dbg("vsync: canon-isr=%d dt=%d us", done_by_isr, (int) ((GET_DIGIC_TIMER() - t1) & 0xFFFFFu));
-    }
-    if (!done_by_isr)
-    {
-        pal[1] = 0u;
-        int bank_off = (hw_pal_active_bank() ^ 1) ? 0x300 : 0;
-        for (int i = 0; i < 255; i++)
-            EngDrvOut(LCD_Palette[3 * i + bank_off], entries[i]);
-        hw_pal_commit_bank(bank_off);
-    }
+        EngDrvOut(LCD_Palette[3 * i + bank_off], entries[i]);
+    *(volatile uint32_t *) DIGIC5_PAL_BANK_SEL = (uint32_t) new_bank;
+    *(volatile uint32_t *) DIGIC5_DISP_LATCH   = 1u;
+    hw_pal_latch_pending = 1;
+    if (wait_done)
+        hw_wait_latch_done();
 }
 #endif
 
@@ -1150,7 +1080,7 @@ static void palette_ours()
     }
 #ifdef CONFIG_EOSM
     if (use_dual)
-        hw_pal_commit_table(tbl);
+        hw_pal_commit_table(tbl, 0);
     else
     {
         EngDrvOut(LCD_Palette[0], blk);
@@ -1168,14 +1098,16 @@ static void palette_black()
     uint32_t blk = canon_pal_saved[COLOR_BLACK];
     if (hw_pal_all_black)
     {
-        if (LCD_Palette[2] == blk && LCD_Palette[3 * COLOR_WHITE + 2] == blk)
+        int act_off = hw_pal_active_bank() ? 0x300 : 0;
+        if (shamem_read(LCD_Palette[act_off]) == blk &&
+            shamem_read(LCD_Palette[3 * COLOR_WHITE + act_off]) == blk)
             return;
         hw_pal_all_black = 0;
     }
     uint32_t tbl[255];
     for (int i = 0; i < 255; i++)
         tbl[i] = blk;
-    hw_pal_commit_table(tbl);
+    hw_pal_commit_table(tbl, 1);
     int other_off = hw_pal_active_bank() ? 0 : 0x300;
     for (int i = 0; i < 255; i++)
         EngDrvOut(LCD_Palette[3 * i + other_off], blk);
@@ -1196,7 +1128,7 @@ static void palette_canon()
 #ifdef CONFIG_EOSM
     canon_pal_ensure_saved();
     hw_pal_all_black = 0;
-    hw_pal_commit_table(canon_pal_saved);
+    hw_pal_commit_table(canon_pal_saved, 1);
     int other_off = hw_pal_active_bank() ? 0 : 0x300;
     for (int i = 0; i < 255; i++)
         EngDrvOut(LCD_Palette[3 * i + other_off], canon_pal_saved[i]);
@@ -1261,14 +1193,14 @@ static void palette_blend_black(int p)
 #endif
     }
 #ifdef CONFIG_EOSM
-    hw_pal_commit_table(tbl);
+    hw_pal_commit_table(tbl, 0);
 #endif
 }
 
 /* Hardware-synced dual-bank palette fade from LiveView + HUD to opaque black.
  * On EOS M (DIGIC 5), each step writes the inactive palette bank and latches
- * atomically at 60 Hz VSync (zero tearing). With Fade OFF, a single atomic
- * VSync bank flip switches cleanly in 1 frame with zero ramp. */
+ * atomically via 0xC0F143F8 + 0xC0F14078=1 at native VBlank (zero tearing).
+ * With Fade OFF, a single atomic VSync bank flip switches cleanly in 1 frame. */
 static void palette_fade_to_black(void)
 {
 #ifdef CONFIG_EOSM
@@ -1277,7 +1209,7 @@ static void palette_fade_to_black(void)
         if (DISPLAY_IS_ON && !ml_shutdown_requested) palette_black();
         return;
     }
-    for (int p = 13; p < 63; p += 13)
+    for (int p = 16; p < 63; p += 16)
     {
         if (!DISPLAY_IS_ON || ml_shutdown_requested) return;
         palette_blend_black(p);
@@ -1384,7 +1316,7 @@ static void palette_fade_from_black(void)
         hud_palette_ensure_opaque(0);
         return;
     }
-    for (int p = 52; p >= 13; p -= 13)
+    for (int p = 47; p >= 15; p -= 16)
     {
         if (!DISPLAY_IS_ON || ml_shutdown_requested)
         {
@@ -2292,7 +2224,8 @@ void fos_port_sleep(int ms)
     }
 #endif
 #ifdef CONFIG_EOSM
-    uint32_t probe = ui_is_lens_wait ? shamem_read(LCD_Palette[3 * PALETTE_PROBE]) : LCD_Palette[3 * PALETTE_PROBE + 2];
+    int act_off = hw_pal_active_bank() ? 0x300 : 0;
+    uint32_t probe = shamem_read(LCD_Palette[3 * PALETTE_PROBE + act_off]);
     uint32_t blk_ref = canon_pal_ready ? canon_pal_saved[COLOR_BLACK] : LCD_Palette[3 * COLOR_BLACK + 2];
 #else
     uint32_t probe = shamem_read(LCD_Palette[3 * PALETTE_PROBE]);

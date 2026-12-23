@@ -30,16 +30,16 @@ static int cv_on_screen;                    /* the screen shows the canvas as it
 /* screen change in progress */
 static int tr_t, tr_len, tr_swapped;        /* hardware palette fade: tr_t -> tr_len (ms); 0 = none */
 static int go_shown;                        /* the screen gone to has reached the panel once */
-#define FADE_LEN 320
+#define FADE_LEN 240
 static int leaving;                         /* 1 while the shutter opens on LiveView */
 static int leave_t;
 static int quit;
 static int boot_then_leave;
 
-/* opening / leaving: smooth 180 ms fade through black (matches Prints photo switching) */
+/* opening / leaving: crisp 120 ms VSync fade through black */
 static int enter_t;
-#define ENTER_LEN 140
-#define LEAVE_LEN 140
+#define ENTER_LEN 120
+#define LEAVE_LEN 120
 
 /* the toast */
 static char toast_msg[240];

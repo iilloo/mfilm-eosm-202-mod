@@ -305,6 +305,15 @@ static int cr2_parse_ifd(void *f, uint8_t *ifdbuf, int *orient_out,
         !strip_off || strip_len < (unsigned) w * (unsigned) h * 6u)
         return 0;
 
+    /* Canon CR2 IFD2 (e.g. 660x441 on EOS M) prepends 1 bright calibration/metadata
+     * row (row 0, avg ~5200) before the exact 3:2 (660x440) image; skip it cleanly. */
+    if (h > 1 && w * 2 == (h - 1) * 3)
+    {
+        strip_off += (unsigned) w * 6u;
+        strip_len -= (unsigned) w * 6u;
+        h -= 1;
+    }
+
     *orient_out = orient;
     *w_out = w;
     *h_out = h;

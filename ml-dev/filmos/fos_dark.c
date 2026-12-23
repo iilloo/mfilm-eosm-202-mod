@@ -60,15 +60,27 @@ void dark_free()
     dm = 0;
 }
 
+static struct fos_lab_roll cached_rolls[MAX_ROLLS];
+static int cached_nrolls;
 static int rescan_valid, rescan_roll, rescan_shot, rescan_loaded;
 
 static void rescan()
 {
     nrolls = dm ? fos_lab_scan(rolls, MAX_ROLLS) : 0;
-    rescan_valid = dm && nrolls > 0;
-    rescan_roll = ui_roll.number;
-    rescan_shot = ui_roll.shot;
-    rescan_loaded = ui_roll.loaded;
+    if (dm && nrolls > 0)
+    {
+        memcpy(cached_rolls, rolls, (size_t) nrolls * sizeof(rolls[0]));
+        cached_nrolls = nrolls;
+        rescan_valid = 1;
+        rescan_roll = ui_roll.number;
+        rescan_shot = ui_roll.shot;
+        rescan_loaded = ui_roll.loaded;
+    }
+    else
+    {
+        cached_nrolls = 0;
+        rescan_valid = 0;
+    }
 }
 
 static int roll_index(int number)
@@ -1001,6 +1013,7 @@ void develop_enter(int arg)
 
 void develop_leave()
 {
+    rescan_valid = 0;
     if (dev) { fos_dev_free(dev); dev = 0; }
     if (!finished) fos_port_action(FA_BUSY, 0, 0);
     if (dv_dimmed) { dv_dimmed = 0; fos_port_action(FA_DIM, 0, 0); }
@@ -1764,9 +1777,16 @@ void prints_enter(int arg)
     arg &= ~PRINTS_ALONE;
     pv_have = 0;
     pv_raw_preview = 0;
-    dark_mem();
-    if (!rescan_valid || nrolls <= 0 ||
-        ui_roll.number != rescan_roll || ui_roll.shot != rescan_shot || ui_roll.loaded != rescan_loaded)
+    fos_port_roll(&ui_roll);
+    if (!dark_mem())
+        nrolls = 0;
+    else if (rescan_valid && cached_nrolls > 0 &&
+             ui_roll.number == rescan_roll && ui_roll.shot == rescan_shot && ui_roll.loaded == rescan_loaded)
+    {
+        memcpy(rolls, cached_rolls, (size_t) cached_nrolls * sizeof(rolls[0]));
+        nrolls = cached_nrolls;
+    }
+    else
         rescan();
     int i = arg ? roll_index(arg) : -1;
     if (i < 0 || !can_show_roll(&rolls[i])) i = prints_roll_at(0, 1);

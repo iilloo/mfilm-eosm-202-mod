@@ -1029,12 +1029,67 @@ static void hw_vram_restore(void)
 }
 #endif
 
+#ifdef CONFIG_EOSM
+static uint32_t canon_pal_saved[256];
+static int canon_pal_ready = 0;
+
+static void canon_pal_ensure_saved(void)
+{
+    if (canon_pal_ready) return;
+    for (int i = 0; i < 256; i++)
+        canon_pal_saved[i] = LCD_Palette[3 * i + 2];
+    canon_pal_ready = 1;
+}
+
+/* Commit a 255-entry palette via Canon's native VBlank ISR (0xFF129FBC in ROM1.BIN):
+ * writing entries into LCD_Palette[3*i + 2] and arming dirty flag LCD_Palette[1] = 1
+ * causes Canon's VdInterruptHandler to copy all 256 entries into the inactive hardware
+ * bank and flip 0xC0F143F8 atomically INSIDE the real hardware VBlank IRQ. */
+static void hw_pal_commit_table(const uint32_t *entries)
+{
+    static int isr_logged = 0;
+    if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned) return;
+    volatile uint32_t *pal = (volatile uint32_t *) LCD_Palette;
+    uint32_t t0 = GET_DIGIC_TIMER();
+    while (pal[1] && ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < 40000u)
+        msleep(1);
+    for (int i = 0; i < 255; i++)
+        pal[3 * i + 2] = entries[i];
+    pal[1] = 1u;
+    uint32_t t1 = GET_DIGIC_TIMER();
+    while (pal[1] && ((GET_DIGIC_TIMER() - t1) & 0xFFFFFu) < 40000u)
+    {
+    }
+    int done_by_isr = (pal[1] == 0u);
+    if (!isr_logged)
+    {
+        isr_logged = 1;
+        dbg("vsync: canon-isr=%d dt=%d us", done_by_isr, (int) ((GET_DIGIC_TIMER() - t1) & 0xFFFFFu));
+    }
+    if (!done_by_isr)
+    {
+        pal[1] = 0u;
+        int bank_off = (hw_pal_active_bank() ^ 1) ? 0x300 : 0;
+        for (int i = 0; i < 255; i++)
+            EngDrvOut(LCD_Palette[3 * i + bank_off], entries[i]);
+        hw_pal_commit_bank(bank_off);
+    }
+}
+#endif
+
 static void palette_ours()
 {
     if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen))) return;
+#ifdef CONFIG_EOSM
+    canon_pal_ensure_saved();
+    uint32_t white = canon_pal_saved[COLOR_WHITE];
+    uint32_t blk   = canon_pal_saved[COLOR_BLACK];
+#else
+    uint32_t white = LCD_Palette[3 * COLOR_WHITE + 2];
+    uint32_t blk   = LCD_Palette[3 * COLOR_BLACK + 2];
+#endif
     /* Canon's white tells the opacity and where white sits in luma
      * (its own conversion puts it at 235, not 255) */
-    uint32_t white = LCD_Palette[3 * COLOR_WHITE + 2];
     uint32_t opaque = white & 0xFF000000;
     if ((opaque >> 24) < 2) opaque = 0x03000000;
     int white_y = (white >> 16) & 0xFF;
@@ -1042,21 +1097,13 @@ static void palette_ours()
     uint8_t bg_ix = ui_is_lens_wait ? lens_wait_bg_ix() : 0;
 #ifdef CONFIG_EOSM
     int use_dual = !ui_is_lens_wait;
-    int bank_off = use_dual ? hw_pal_begin_inactive() : 0;
     hw_pal_all_black = 0;
+    uint32_t tbl[255];
+    tbl[0] = blk;
+#else
+    EngDrvOut(LCD_Palette[0], blk);
+    EngDrvOut(LCD_Palette[0x300], blk);
 #endif
-    {
-        uint32_t blk = LCD_Palette[3 * COLOR_BLACK + 2];
-#ifdef CONFIG_EOSM
-        if (use_dual)
-            EngDrvOut(LCD_Palette[bank_off], blk);
-        else
-#endif
-        {
-            EngDrvOut(LCD_Palette[0], blk);
-            EngDrvOut(LCD_Palette[0x300], blk);
-        }
-    }
     for (int i = 1; i < 255; i++)
     {
         int si = i;
@@ -1093,7 +1140,7 @@ static void palette_ours()
         if (i == PALETTE_PROBE) palette_probe = entry;
 #ifdef CONFIG_EOSM
         if (use_dual)
-            EngDrvOut(LCD_Palette[3 * i + bank_off], entry);
+            tbl[i] = entry;
         else
 #endif
         {
@@ -1103,7 +1150,12 @@ static void palette_ours()
     }
 #ifdef CONFIG_EOSM
     if (use_dual)
-        hw_pal_commit_bank(bank_off);
+        hw_pal_commit_table(tbl);
+    else
+    {
+        EngDrvOut(LCD_Palette[0], blk);
+        EngDrvOut(LCD_Palette[0x300], blk);
+    }
 #endif
 }
 
@@ -1111,49 +1163,43 @@ static void palette_ours()
  * opaque black so GUI mode transitions can NEVER flash garbled colours or LiveView. */
 static void palette_black()
 {
-    uint32_t blk = LCD_Palette[3 * COLOR_BLACK + 2];
 #ifdef CONFIG_EOSM
+    canon_pal_ensure_saved();
+    uint32_t blk = canon_pal_saved[COLOR_BLACK];
     if (hw_pal_all_black)
     {
-        int act_off = hw_pal_active_bank() ? 0x300 : 0;
-        if (shamem_read(LCD_Palette[act_off]) == blk &&
-            shamem_read(LCD_Palette[3 * COLOR_WHITE + act_off]) == blk)
+        if (LCD_Palette[2] == blk && LCD_Palette[3 * COLOR_WHITE + 2] == blk)
             return;
         hw_pal_all_black = 0;
     }
-    {
-        int bank_off = hw_pal_begin_inactive();
-        for (int i = 0; i < 255; i++)
-            EngDrvOut(LCD_Palette[3 * i + bank_off], blk);
-        hw_pal_commit_bank(bank_off);
-        int other_off = bank_off ? 0 : 0x300;
-        for (int i = 0; i < 255; i++)
-            EngDrvOut(LCD_Palette[3 * i + other_off], blk);
-        hw_pal_all_black = 1;
-        return;
-    }
-#endif
+    uint32_t tbl[255];
+    for (int i = 0; i < 255; i++)
+        tbl[i] = blk;
+    hw_pal_commit_table(tbl);
+    int other_off = hw_pal_active_bank() ? 0 : 0x300;
+    for (int i = 0; i < 255; i++)
+        EngDrvOut(LCD_Palette[3 * i + other_off], blk);
+    hw_pal_all_black = 1;
+    return;
+#else
+    uint32_t blk = LCD_Palette[3 * COLOR_BLACK + 2];
     for (int i = 0; i < 255; i++)
     {
         EngDrvOut(LCD_Palette[3 * i], blk);
         EngDrvOut(LCD_Palette[3 * i + 0x300], blk);
     }
-#ifdef CONFIG_EOSM
-    *(volatile uint32_t *) DIGIC5_DISP_LATCH = 1u;
 #endif
 }
 
 static void palette_canon()
 {
 #ifdef CONFIG_EOSM
-    int bank_off = hw_pal_begin_inactive();
+    canon_pal_ensure_saved();
     hw_pal_all_black = 0;
+    hw_pal_commit_table(canon_pal_saved);
+    int other_off = hw_pal_active_bank() ? 0 : 0x300;
     for (int i = 0; i < 255; i++)
-        EngDrvOut(LCD_Palette[3 * i + bank_off], LCD_Palette[3 * i + 2]);
-    hw_pal_commit_bank(bank_off);
-    int other_off = bank_off ? 0 : 0x300;
-    for (int i = 0; i < 255; i++)
-        EngDrvOut(LCD_Palette[3 * i + other_off], LCD_Palette[3 * i + 2]);
+        EngDrvOut(LCD_Palette[3 * i + other_off], canon_pal_saved[i]);
 #else
     for (int i = 0; i < 255; i++)
     {
@@ -1182,16 +1228,21 @@ static void palette_blend_black(int p)
     int inv = 63 - p;
     uint32_t v0 = (uint32_t) p << 24;   /* index 0: pure black Y=0, Cb=0, Cr=0 at opacity p */
 #ifdef CONFIG_EOSM
-    int bank_off = hw_pal_begin_inactive();
+    canon_pal_ensure_saved();
     hw_pal_all_black = 0;
-    EngDrvOut(LCD_Palette[bank_off], v0);
+    uint32_t tbl[255];
+    tbl[0] = v0;
 #else
     EngDrvOut(LCD_Palette[0], v0);
     EngDrvOut(LCD_Palette[0x300], v0);
 #endif
     for (int i = 1; i < 255; i++)
     {
+#ifdef CONFIG_EOSM
+        uint32_t c = canon_pal_saved[i];
+#else
         uint32_t c = LCD_Palette[3 * i + 2];
+#endif
         int a0 = (int) ((c >> 24) & 0x3F);
         int y0 = (int) ((c >> 16) & 0xFF);
         int cb0 = (int) (int8_t) ((c >> 8) & 0xFF);
@@ -1203,14 +1254,14 @@ static void palette_blend_black(int p)
         uint32_t v = ((uint32_t) a << 24) | ((uint32_t) y << 16) |
                      ((uint32_t) (uint8_t) cb << 8) | (uint32_t) (uint8_t) cr;
 #ifdef CONFIG_EOSM
-        EngDrvOut(LCD_Palette[3 * i + bank_off], v);
+        tbl[i] = v;
 #else
         EngDrvOut(LCD_Palette[3 * i], v);
         EngDrvOut(LCD_Palette[3 * i + 0x300], v);
 #endif
     }
 #ifdef CONFIG_EOSM
-    hw_pal_commit_bank(bank_off);
+    hw_pal_commit_table(tbl);
 #endif
 }
 
@@ -1295,16 +1346,27 @@ static void hud_palette_ensure_opaque(int log_drift)
     if (!drifted) return;
     EngDrvOut(LCD_Palette[0], 0);
     EngDrvOut(LCD_Palette[0x300], 0);
+#ifdef CONFIG_EOSM
+    canon_pal_ensure_saved();
+#endif
     for (int k = 0; k < 8; k++)
     {
         int idx = key_ix[k];
+#ifdef CONFIG_EOSM
+        uint32_t v = (canon_pal_saved[idx] & 0x00FFFFFFu) | 0x3F000000u;
+#else
         uint32_t v = (LCD_Palette[3 * idx + 2] & 0x00FFFFFFu) | 0x3F000000u;
+#endif
         EngDrvOut(LCD_Palette[3 * idx], v);
         EngDrvOut(LCD_Palette[3 * idx + 0x300], v);
     }
     for (int g = COLOR_GRAY(0); g <= COLOR_GRAY(100); g++)
     {
+#ifdef CONFIG_EOSM
+        uint32_t v = (canon_pal_saved[g] & 0x00FFFFFFu) | 0x3F000000u;
+#else
         uint32_t v = (LCD_Palette[3 * g + 2] & 0x00FFFFFFu) | 0x3F000000u;
+#endif
         EngDrvOut(LCD_Palette[3 * g], v);
         EngDrvOut(LCD_Palette[3 * g + 0x300], v);
     }
@@ -2230,14 +2292,15 @@ void fos_port_sleep(int ms)
     }
 #endif
 #ifdef CONFIG_EOSM
-    int act_off = (!ui_is_lens_wait && hw_pal_active_bank()) ? 0x300 : 0;
-    uint32_t probe = shamem_read(LCD_Palette[3 * PALETTE_PROBE + act_off]);
+    uint32_t probe = ui_is_lens_wait ? shamem_read(LCD_Palette[3 * PALETTE_PROBE]) : LCD_Palette[3 * PALETTE_PROBE + 2];
+    uint32_t blk_ref = canon_pal_ready ? canon_pal_saved[COLOR_BLACK] : LCD_Palette[3 * COLOR_BLACK + 2];
 #else
     uint32_t probe = shamem_read(LCD_Palette[3 * PALETTE_PROBE]);
+    uint32_t blk_ref = LCD_Palette[3 * COLOR_BLACK + 2];
 #endif
     uint32_t probe0 = ui_is_lens_wait ? shamem_read(LCD_Palette[0]) : 0;
     if ((probe && probe != palette_probe) ||
-        (probe0 && probe0 != LCD_Palette[3 * COLOR_BLACK + 2]) ||
+        (probe0 && probe0 != blk_ref) ||
         now - ui_last_palette > (ui_is_lens_wait ? 250 : 1000))
     {
         palette_ours();

@@ -909,7 +909,7 @@ static void hw_wait_latch_done(void)
     if (!((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u)) return;
     uint32_t t0 = GET_DIGIC_TIMER();
     while (((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u) &&
-           ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < 20000u)
+           ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < 40000u)
     {
     }
     if (!vsync_logged)
@@ -1157,11 +1157,13 @@ static void palette_fade_to_black(void)
         if (DISPLAY_IS_ON && !ml_shutdown_requested) palette_black();
         return;
     }
-    for (int p = 9; p <= 63; p += 9)
+    for (int p = 13; p < 63; p += 13)
     {
         if (!DISPLAY_IS_ON || ml_shutdown_requested) return;
         palette_blend_black(p);
     }
+    if (DISPLAY_IS_ON && !ml_shutdown_requested)
+        palette_black();
 #else
     if (!page_fade)
     {
@@ -1251,7 +1253,7 @@ static void palette_fade_from_black(void)
         hud_palette_ensure_opaque(0);
         return;
     }
-    for (int p = 54; p >= 9; p -= 9)
+    for (int p = 52; p >= 13; p -= 13)
     {
         if (!DISPLAY_IS_ON || ml_shutdown_requested)
         {
@@ -1580,7 +1582,6 @@ static void film_ui_open(int chained)
 #ifdef CONFIG_EOSM
     hw_vram_slot = 0;
     hw_vram_active = 0;
-    hw_pal_all_black = 0;
 #endif
     if (on) palette_black();
     canon_gui_disable_front_buffer();
@@ -2483,7 +2484,7 @@ static void palette_ramp_ui(int from_k, int to_k)
         palette_ours();
         return;
     }
-    int step = 32;
+    int step = 52;
     int cur = from_k;
     while (cur != to_k)
     {
@@ -2522,7 +2523,7 @@ static void palette_ramp_photo(int from_k, int to_k)
         palette_ours();
         return;
     }
-    int step = 32;
+    int step = 52;
     int cur = from_k;
     while (cur != to_k)
     {

@@ -1787,7 +1787,13 @@ void prints_key(int k)
             else if (k == FK_RIGHT) pv_dir = 1;
             pv_cur = to;
             if (pv_mode) pv_go(NEXT_LOAD);
-            else pv_dirty = 1;
+            else
+            {
+                pv_idle_t = 0;
+                if (pv_prefetch.active && pv_prefetch.frame != pv_cur)
+                    fos_cr2_job_abort(&pv_prefetch);
+                pv_dirty = 1;
+            }
             break;
         }
         case FK_WHEEL_L: case FK_WHEEL_R:
@@ -1914,10 +1920,18 @@ int prints_update(int dt)
                 pv_info_t += dt;
                 if (pv_info_t >= 3000) { pv_info = 0; pv_note[0] = 0; pv_dirty = 1; ui_damage_all(); }
             }
-            /* Idle background prefetch of adjacent undeveloped CR2 frames (48 rows/tick) */
+            /* Idle background prefetch of undeveloped CR2 frames (48 rows/tick):
+             * on the contact sheet (!pv_mode), prefetch the highlighted frame pv_cur so
+             * pressing SET to enter full-screen is instant; in single view (pv_mode),
+             * prefetch the adjacent frames along pv_dir. */
             pv_idle_t += dt;
-            if (pv_mode && pv_raw_preview && pv_roll >= 0 && pv_frames > 1 && pv_idle_t >= 60)
+            if (pv_raw_preview && pv_roll >= 0 && pv_frames >= 1 && pv_idle_t >= 60 &&
+                (!pv_mode || pv_frames > 1))
             {
+                const struct fos_lab_roll *r = &rolls[pv_roll];
+                if (!pv_mode && pv_prefetch.active &&
+                    (pv_prefetch.roll != r->number || pv_prefetch.frame != pv_cur))
+                    fos_cr2_job_abort(&pv_prefetch);
                 if (pv_prefetch.active)
                 {
                     int st = fos_cr2_job_step(&pv_prefetch, 48);
@@ -1930,9 +1944,11 @@ int prints_update(int dt)
                 }
                 else
                 {
-                    const struct fos_lab_roll *r = &rolls[pv_roll];
-                    int cands[2] = { pv_cur + pv_dir, pv_cur - pv_dir };
-                    for (int ci = 0; ci < 2; ci++)
+                    int cands[2];
+                    int ncands;
+                    if (!pv_mode) { cands[0] = pv_cur; ncands = 1; }
+                    else          { cands[0] = pv_cur + pv_dir; cands[1] = pv_cur - pv_dir; ncands = 2; }
+                    for (int ci = 0; ci < ncands; ci++)
                     {
                         int fno = cands[ci];
                         if (fno < 1 || fno > pv_frames) continue;

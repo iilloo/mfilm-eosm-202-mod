@@ -55,6 +55,23 @@ static inline void fos_wcopy(void *dst, const void *src, int n)
     else if (!lead)
     {
         fos_word *o = (fos_word *) d;
+#if defined(__arm__) && !defined(__thumb__)
+        if (n >= 32)
+        {
+            int chunks = n >> 5;
+            n &= 31;
+            __asm__ volatile (
+                "1:\n\t"
+                "ldmia %[src]!, {r2, r3, r4, r5, r6, r7, r8, r9}\n\t"
+                "stmia %[dst]!, {r2, r3, r4, r5, r6, r7, r8, r9}\n\t"
+                "subs %[cnt], %[cnt], #1\n\t"
+                "bne 1b\n\t"
+                : [src] "+r" (s), [dst] "+r" (o), [cnt] "+r" (chunks)
+                :
+                : "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "cc", "memory"
+            );
+        }
+#endif
         for (; n >= 16; n -= 16, o += 4, s += 4)
         {
             uint32_t a = s[0], b = s[1], c = s[2], e = s[3];

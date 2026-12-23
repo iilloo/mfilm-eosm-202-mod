@@ -897,11 +897,15 @@ static int hw_vram_active = 0;
 static int hw_pal_all_black = 0;
 
 /* Wait until any pending DIGIC 5 DispDev register latch (0xC0F14078 bit 0)
- * has completed at VBlank. Verified on EOS M 2.0.2 hardware: 0xC0F14078 bit 0
- * reads back 1 after arming and self-clears at 60 Hz VBlank. Both BMP address
- * (0xC0F140D0/D4) and palette bank select (0xC0F143F8) are shadow-latched by
- * 0xC0F14078, so waiting for bit 0 to clear AFTER arming guarantees the new
- * bank/buffer is live before we ever touch the previous bank/buffer. */
+ * has completed at VBlank. Verified on EOS M 2.0.2 hardware & ROM1.BIN
+ * (0xFF129FBC..0xFF12A09C):
+ * - 0xC0F140D0/D4 (BMP VRAM address) is shadow-latched by 0xC0F14078 at VBlank.
+ * - 0xC0F143F8 (Palette Bank Select) takes effect IMMEDIATELY on the bus, so
+ *   Canon's VdInterruptHandler writes it strictly INSIDE VBlank.
+ * Arming 0xC0F14078 = 1 and waiting for bit 0 to self-clear wakes us at the
+ * start of VBlank, so writing 0xC0F143F8 right after hw_wait_latch_done()
+ * flips the palette bank cleanly inside VBlank AND in exact lockstep with any
+ * pending BMP VRAM flip from fos_port_present() (zero mid-scanout tearing). */
 static void hw_wait_latch_done(void)
 {
     static int vsync_logged = 0;
@@ -926,15 +930,15 @@ static int hw_pal_active_bank(void)
 
 static int hw_pal_begin_inactive(void)
 {
-    hw_wait_latch_done();
     return (hw_pal_active_bank() ^ 1) ? 0x300 : 0;
 }
 
 static void hw_pal_commit_bank(int off)
 {
-    *(volatile uint32_t *) DIGIC5_PAL_BANK_SEL = off ? 1u : 0u;
-    *(volatile uint32_t *) DIGIC5_DISP_LATCH   = 1u;
+    if (!((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u))
+        *(volatile uint32_t *) DIGIC5_DISP_LATCH = 1u;
     hw_wait_latch_done();
+    *(volatile uint32_t *) DIGIC5_PAL_BANK_SEL = off ? 1u : 0u;
 }
 
 static uint8_t *hw_vram_front(void)

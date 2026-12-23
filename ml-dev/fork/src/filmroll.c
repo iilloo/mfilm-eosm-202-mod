@@ -869,6 +869,95 @@ static uint32_t palette_probe = 0;
 static int photo_mode = 0, photo_n = 0, photo_k = 256, ui_fade_k = 256;
 static uint8_t photo_pal[FOS_PRINT_COLOURS][3];
 
+static void delay_us_20bit(uint32_t us)
+{
+    uint32_t t0 = GET_DIGIC_TIMER();
+    while (((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < us)
+    {
+        for (int i = 0; i < 32; i++) asm volatile("nop");
+    }
+}
+
+#ifdef CONFIG_EOSM
+/* EOS M (DIGIC 5, 2.0.2) native DispDev hardware double-buffering & dual-bank
+ * palette registers, verified from ROM1.BIN (0xFF129FBC / 0xFF12A038 / 0xFFAA7D78):
+ * - 0xC0F140D0 / 0xC0F140D4: BMP VRAM Even/Odd physical address (bmp_vram_info[0/1])
+ * - 0xC0F14400 / 0xC0F14800: Hardware Palette Bank 0 / Bank 1
+ * - 0xC0F143F8 (bit 0):      Hardware Palette Bank Select (0 = Bank 0, 1 = Bank 1)
+ * - 0xC0F14078 (write 1):    Hardware VSync latch trigger (atomically commits both) */
+#define DIGIC5_BMP_ADDR_EVEN  0xC0F140D0u
+#define DIGIC5_BMP_ADDR_ODD   0xC0F140D4u
+#define DIGIC5_PAL_BANK_SEL   0xC0F143F8u
+#define DIGIC5_DISP_LATCH     0xC0F14078u
+#define DIGIC5_VSYNC_US       17000u  /* 1 full 60 Hz LCD frame (16.67 ms + margin) */
+
+static int hw_vram_slot = 0;
+static int hw_vram_active = 0;
+static int hw_vram_flip_ms = 0;
+static uint32_t hw_vram_flip_us = 0;
+static int hw_pal_flip_ms = 0;
+static uint32_t hw_pal_flip_us = 0;
+static int hw_pal_all_black = 0;
+
+static void hw_wait_vsync_since(int last_ms, uint32_t last_us)
+{
+    if (!last_ms) return;
+    int dt_ms = get_ms_clock() - last_ms;
+    if (dt_ms < 0 || dt_ms >= 25) return;
+    uint32_t elapsed = (GET_DIGIC_TIMER() - last_us) & 0xFFFFFu;
+    if (elapsed >= DIGIC5_VSYNC_US) return;
+    uint32_t rem = DIGIC5_VSYNC_US - elapsed;
+    if (rem > 2500u)
+        msleep((int) ((rem - 1500u) / 1000u));
+    elapsed = (GET_DIGIC_TIMER() - last_us) & 0xFFFFFu;
+    if (elapsed < DIGIC5_VSYNC_US)
+        delay_us_20bit(DIGIC5_VSYNC_US - elapsed);
+}
+
+static int hw_pal_active_bank(void)
+{
+    return (int) ((*(volatile uint32_t *) DIGIC5_PAL_BANK_SEL) & 1u);
+}
+
+static int hw_pal_begin_inactive(void)
+{
+    hw_wait_vsync_since(hw_pal_flip_ms, hw_pal_flip_us);
+    return (hw_pal_active_bank() ^ 1) ? 0x300 : 0;
+}
+
+static void hw_pal_commit_bank(int off)
+{
+    *(volatile uint32_t *) DIGIC5_PAL_BANK_SEL = off ? 1u : 0u;
+    *(volatile uint32_t *) DIGIC5_DISP_LATCH   = 1u;
+    hw_pal_flip_ms = get_ms_clock();
+    if (!hw_pal_flip_ms) hw_pal_flip_ms = 1;
+    hw_pal_flip_us = GET_DIGIC_TIMER();
+}
+
+static uint8_t *hw_vram_front(void)
+{
+    uint8_t *real = bmp_vram_real();
+    if (!hw_vram_active || !hw_vram_slot) return real;
+    uint8_t *idle = bmp_vram_idle();
+    return (idle && idle != real) ? idle : real;
+}
+
+static void hw_vram_restore(void)
+{
+    uint8_t *real = bmp_vram_real();
+    if (hw_vram_active && real && DISPLAY_IS_ON)
+    {
+        uint32_t phys = ((uint32_t) (uintptr_t) real) & ~0x40000000u;
+        *(volatile uint32_t *) DIGIC5_BMP_ADDR_EVEN = phys;
+        *(volatile uint32_t *) DIGIC5_BMP_ADDR_ODD  = phys;
+        *(volatile uint32_t *) DIGIC5_DISP_LATCH    = 1u;
+    }
+    hw_vram_slot = 0;
+    hw_vram_active = 0;
+    hw_vram_flip_ms = 0;
+}
+#endif
+
 static void palette_ours()
 {
     if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen))) return;
@@ -880,6 +969,11 @@ static void palette_ours()
     int white_y = (white >> 16) & 0xFF;
     if (white_y < 180) white_y = 235;
     uint8_t bg_ix = ui_is_lens_wait ? lens_wait_bg_ix() : 0;
+#ifdef CONFIG_EOSM
+    int use_dual = !ui_is_lens_wait;
+    int bank_off = use_dual ? hw_pal_begin_inactive() : 0;
+    hw_pal_all_black = 0;
+#endif
     if (ui_is_lens_wait)
     {
         uint32_t blk = LCD_Palette[3 * COLOR_BLACK + 2];
@@ -920,9 +1014,20 @@ static void palette_ours()
             entry = opaque | fos_screen_yuv_rgb(rgb, white_y, scr_std, scr_sat, scr_warm, scr_bright);
         }
         if (i == PALETTE_PROBE) palette_probe = entry;
-        EngDrvOut(LCD_Palette[3 * i], entry);
-        EngDrvOut(LCD_Palette[3 * i + 0x300], entry);
+#ifdef CONFIG_EOSM
+        if (use_dual)
+            EngDrvOut(LCD_Palette[3 * i + bank_off], entry);
+        else
+#endif
+        {
+            EngDrvOut(LCD_Palette[3 * i], entry);
+            EngDrvOut(LCD_Palette[3 * i + 0x300], entry);
+        }
     }
+#ifdef CONFIG_EOSM
+    if (use_dual)
+        hw_pal_commit_bank(bank_off);
+#endif
 }
 
 /* Hardware-lock ALL palette indices 0..254 (including transparent index 0) to
@@ -930,20 +1035,42 @@ static void palette_ours()
 static void palette_black()
 {
     uint32_t blk = LCD_Palette[3 * COLOR_BLACK + 2];
+#ifdef CONFIG_EOSM
+    if (!hw_pal_all_black)
+    {
+        int bank_off = hw_pal_begin_inactive();
+        for (int i = 0; i < 255; i++)
+            EngDrvOut(LCD_Palette[3 * i + bank_off], blk);
+        hw_pal_commit_bank(bank_off);
+        hw_pal_all_black = 1;
+        return;
+    }
+#endif
     for (int i = 0; i < 255; i++)
     {
         EngDrvOut(LCD_Palette[3 * i], blk);
         EngDrvOut(LCD_Palette[3 * i + 0x300], blk);
     }
+#ifdef CONFIG_EOSM
+    *(volatile uint32_t *) DIGIC5_DISP_LATCH = 1u;
+#endif
 }
 
 static void palette_canon()
 {
+#ifdef CONFIG_EOSM
+    int bank_off = hw_pal_begin_inactive();
+    hw_pal_all_black = 0;
+    for (int i = 0; i < 255; i++)
+        EngDrvOut(LCD_Palette[3 * i + bank_off], LCD_Palette[3 * i + 2]);
+    hw_pal_commit_bank(bank_off);
+#else
     for (int i = 0; i < 255; i++)
     {
         EngDrvOut(LCD_Palette[3 * i], LCD_Palette[3 * i + 2]);
         EngDrvOut(LCD_Palette[3 * i + 0x300], LCD_Palette[3 * i + 2]);
     }
+#endif
 }
 
 /* Blend Canon's hardware palette (0..254) smoothly toward 100% opaque pure black
@@ -964,8 +1091,14 @@ static void palette_blend_black(int p)
     }
     int inv = 63 - p;
     uint32_t v0 = (uint32_t) p << 24;   /* index 0: pure black Y=0, Cb=0, Cr=0 at opacity p */
+#ifdef CONFIG_EOSM
+    int bank_off = hw_pal_begin_inactive();
+    hw_pal_all_black = 0;
+    EngDrvOut(LCD_Palette[bank_off], v0);
+#else
     EngDrvOut(LCD_Palette[0], v0);
     EngDrvOut(LCD_Palette[0x300], v0);
+#endif
     for (int i = 1; i < 255; i++)
     {
         uint32_t c = LCD_Palette[3 * i + 2];
@@ -979,30 +1112,38 @@ static void palette_blend_black(int p)
         int cr = (cr0 * inv) / 63;
         uint32_t v = ((uint32_t) a << 24) | ((uint32_t) y << 16) |
                      ((uint32_t) (uint8_t) cb << 8) | (uint32_t) (uint8_t) cr;
+#ifdef CONFIG_EOSM
+        EngDrvOut(LCD_Palette[3 * i + bank_off], v);
+#else
         EngDrvOut(LCD_Palette[3 * i], v);
         EngDrvOut(LCD_Palette[3 * i + 0x300], v);
+#endif
     }
+#ifdef CONFIG_EOSM
+    hw_pal_commit_bank(bank_off);
+#endif
 }
 
-static void delay_us_20bit(uint32_t us)
-{
-    uint32_t t0 = GET_DIGIC_TIMER();
-    while (((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < us)
-    {
-        for (int i = 0; i < 32; i++) asm volatile("nop");
-    }
-}
-
-/* Smooth 21-step (~75 ms, ~4.7%/step) microsecond-paced hardware-alpha fade from
- * LiveView + HUD to opaque black. Sub-frame micro-steps keep the luminance delta
- * across any mid-scanout LCD line below visual threshold (eliminating the
- * top/bottom split on DIGIC 5's single-buffered LCD_Palette). */
+/* Hardware-synced dual-bank palette fade from LiveView + HUD to opaque black.
+ * On EOS M (DIGIC 5), each step writes the inactive palette bank and latches
+ * atomically at 60 Hz VSync (zero tearing). With Fade OFF, a single atomic
+ * VSync bank flip switches cleanly in 1 frame with zero ramp. */
 static void palette_fade_to_black(void)
 {
+#ifdef CONFIG_EOSM
     if (!page_fade)
     {
-        /* 21-step (~18 ms, ~1 LCD frame) 4.7%/step anti-tear micro-snap: perceptually
-         * instant with the exact same low per-step luminance delta as fade-ON. */
+        if (DISPLAY_IS_ON && !ml_shutdown_requested) palette_black();
+        return;
+    }
+    for (int p = 9; p <= 63; p += 9)
+    {
+        if (!DISPLAY_IS_ON || ml_shutdown_requested) return;
+        palette_blend_black(p);
+    }
+#else
+    if (!page_fade)
+    {
         for (int p = 3; p <= 63; p += 3)
         {
             if (!DISPLAY_IS_ON || ml_shutdown_requested) return;
@@ -1018,6 +1159,7 @@ static void palette_fade_to_black(void)
         if (p < 63)
             delay_us_20bit(3500u);
     }
+#endif
 }
 
 /* Ensure HUD key palette indices remain 100% opaque (0x3F) in hardware and
@@ -1073,11 +1215,28 @@ static void hud_palette_ensure_opaque(int log_drift)
         dbg("hud: pal drifted idx=%d hw=%08x -> restored opaque", drift_idx, (unsigned int) drift_hw);
 }
 
-/* Smooth 21-step (~75 ms, ~4.7%/step) microsecond-paced hardware-alpha fade from
- * opaque black to LiveView + pre-rendered HUD simultaneously (exact reverse of
- * palette_fade_to_black()), eliminating the bare-LV-without-HUD gap on UI exit. */
+/* Hardware-synced dual-bank palette fade from opaque black to LiveView + HUD. */
 static void palette_fade_from_black(void)
 {
+#ifdef CONFIG_EOSM
+    if (!page_fade)
+    {
+        palette_canon();
+        hud_palette_ensure_opaque(0);
+        return;
+    }
+    for (int p = 54; p >= 9; p -= 9)
+    {
+        if (!DISPLAY_IS_ON || ml_shutdown_requested)
+        {
+            palette_canon();
+            return;
+        }
+        palette_blend_black(p);
+    }
+    palette_canon();
+    hud_palette_ensure_opaque(0);
+#else
     if (!page_fade)
     {
         for (int p = 60; p >= 3; p -= 3)
@@ -1106,6 +1265,7 @@ static void palette_fade_from_black(void)
     }
     palette_canon();
     hud_palette_ensure_opaque(0);
+#endif
 }
 
 /* Canon letting go of the hold on its screen (WINSYS_BMP_DIRTY_BIT_NEG):
@@ -1391,6 +1551,13 @@ static void film_ui_open(int chained)
     photo_mode = 0;
     ui_fade_k = 0;
     photo_k = 0;
+#ifdef CONFIG_EOSM
+    hw_vram_slot = 0;
+    hw_vram_active = 0;
+    hw_vram_flip_ms = 0;
+    hw_pal_flip_ms = 0;
+    hw_pal_all_black = 0;
+#endif
     if (on) palette_black();
     canon_gui_disable_front_buffer();
     CancelDateTimer();
@@ -1527,6 +1694,9 @@ static void filmroll_shutdown_cleanup(void)
 static int film_ui_close()
 {
     photo_mode = 0;
+#ifdef CONFIG_EOSM
+    hw_vram_restore();
+#endif
     if (ml_shutdown_requested)
     {
         /* Power-off exit from M-Film UI or Playback:
@@ -1962,7 +2132,12 @@ void fos_port_sleep(int ms)
         }
     }
 #endif
+#ifdef CONFIG_EOSM
+    int act_off = (!ui_is_lens_wait && hw_pal_active_bank()) ? 0x300 : 0;
+    uint32_t probe = shamem_read(LCD_Palette[3 * PALETTE_PROBE + act_off]);
+#else
     uint32_t probe = shamem_read(LCD_Palette[3 * PALETTE_PROBE]);
+#endif
     uint32_t probe0 = ui_is_lens_wait ? shamem_read(LCD_Palette[0]) : 0;
     if ((probe && probe != palette_probe) ||
         (probe0 && probe0 != LCD_Palette[3 * COLOR_BLACK + 2]) ||
@@ -2121,7 +2296,11 @@ static void ui_overdrawn_check(int at_once)
     int now = get_ms_clock();
     if (now - last < 50 && !at_once) return;
     last = now;
+#ifdef CONFIG_EOSM
+    uint8_t *vram = hw_vram_front();
+#else
     uint8_t *vram = bmp_vram_real();
+#endif
     if (!vram || !DISPLAY_IS_ON) return;
     int y0, y1;
     if (vram_moved(vram))
@@ -2155,7 +2334,7 @@ void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
      * background index with Canon's COLOR_BLACK (2) using a 32-bit word fast-path
      * (4 pixels/iter for solid background) so power-off palette reload can never
      * flash green while keeping EXTEND LENS animation at 27-30 fps. */
-    uint8_t *idle = ui_is_lens_wait ? bmp_vram_idle() : 0;
+    uint8_t *idle = bmp_vram_idle();
     if (idle == vram) idle = 0;
     uint8_t bg_ix = ui_is_lens_wait ? lens_wait_bg_ix() : 0;
     int swap_bg = (ui_is_lens_wait && bg_ix && bg_ix != COLOR_BLACK);
@@ -2163,16 +2342,61 @@ void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
     uint32_t blk4 = (uint32_t) COLOR_BLACK * 0x01010101u;
     if (!swap_bg)
     {
-        /* Push VRAM rows back-to-back first (minimizing the scanline tear window),
-         * then update shown_sum[] afterwards. */
+#ifdef CONFIG_EOSM
+        if (!ui_is_lens_wait && idle)
+        {
+            if (y1 - y0 >= 120)
+            {
+                /* True DIGIC 5 hardware double-buffering: render full frame into the
+                 * off-screen BMP buffer, then flip 0xC0F140D0/D4 atomically on VSync. */
+                hw_wait_vsync_since(hw_vram_flip_ms, hw_vram_flip_us);
+                int next_slot = hw_vram_slot ^ 1;
+                uint8_t *front = hw_vram_slot ? idle : vram;
+                uint8_t *back  = next_slot ? idle : vram;
+                for (int y = 0; y < y0; y++)
+                    memcpy(back + y * BMPPITCH, front + y * BMPPITCH, FOS_W);
+                for (int y = y0; y < y1; y++)
+                {
+                    if (ml_shutdown_requested || shutdown_cleaned || ui_abort)
+                        return;
+                    memcpy(back + y * BMPPITCH, rows + (y - y0) * pitch, FOS_W);
+                }
+                for (int y = y1; y < FOS_H; y++)
+                    memcpy(back + y * BMPPITCH, front + y * BMPPITCH, FOS_W);
+                uint32_t phys = ((uint32_t) (uintptr_t) back) & ~0x40000000u;
+                *(volatile uint32_t *) DIGIC5_BMP_ADDR_EVEN = phys;
+                *(volatile uint32_t *) DIGIC5_BMP_ADDR_ODD  = phys;
+                *(volatile uint32_t *) DIGIC5_DISP_LATCH    = 1u;
+                hw_vram_slot = next_slot;
+                hw_vram_active = 1;
+                hw_vram_flip_ms = get_ms_clock();
+                if (!hw_vram_flip_ms) hw_vram_flip_ms = 1;
+                hw_vram_flip_us = GET_DIGIC_TIMER();
+            }
+            else
+            {
+                uint8_t *front = hw_vram_front();
+                for (int y = y0; y < y1; y++)
+                {
+                    if (ml_shutdown_requested || shutdown_cleaned || ui_abort)
+                        return;
+                    memcpy(front + y * BMPPITCH, rows + (y - y0) * pitch, FOS_W);
+                }
+            }
+            for (int y = y0; y < y1; y++)
+                shown_sum[y] = row_sum(rows + (y - y0) * pitch);
+            return;
+        }
+#endif
+        uint8_t *mirror = ui_is_lens_wait ? idle : 0;
         for (int y = y0; y < y1; y++)
         {
             if (ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
                 return;
             const uint8_t *src = rows + (y - y0) * pitch;
             memcpy(vram + y * BMPPITCH, src, FOS_W);
-            if (idle)
-                memcpy(idle + y * BMPPITCH, src, FOS_W);
+            if (mirror)
+                memcpy(mirror + y * BMPPITCH, src, FOS_W);
         }
         for (int y = y0; y < y1; y++)
             shown_sum[y] = row_sum(rows + (y - y0) * pitch);
@@ -2225,11 +2449,31 @@ void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
     }
 }
 
-/* Sub-frame micro-stepped hardware palette ramp: always <= 4.7%/step so DIGIC 5's
- * single-buffered LCD_Palette never shows harsh mid-scanout tearing (fade OFF
- * completes a full 0..256 snap in ~18 ms = ~1 LCD frame, perceptually instant). */
+/* Hardware-synced dual-bank palette ramp.
+ * On EOS M (DIGIC 5), Fade OFF commits in a single atomic VSync bank flip;
+ * Fade ON steps smoothly at native 60 Hz VSync (zero tearing). */
 static void palette_ramp_ui(int from_k, int to_k)
 {
+#ifdef CONFIG_EOSM
+    if (!page_fade)
+    {
+        ui_fade_k = to_k;
+        palette_ours();
+        return;
+    }
+    int step = 32;
+    int cur = from_k;
+    while (cur != to_k)
+    {
+        if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned || ui_abort)
+            break;
+        if (cur < to_k) { cur += step; if (cur > to_k) cur = to_k; }
+        else            { cur -= step; if (cur < to_k) cur = to_k; }
+        ui_fade_k = cur;
+        palette_ours();
+    }
+    ui_fade_k = to_k;
+#else
     int step = 12;
     uint32_t us = page_fade ? 1500u : 850u;
     int cur = from_k;
@@ -2244,10 +2488,31 @@ static void palette_ramp_ui(int from_k, int to_k)
         if (cur != to_k) delay_us_20bit(us);
     }
     ui_fade_k = to_k;
+#endif
 }
 
 static void palette_ramp_photo(int from_k, int to_k)
 {
+#ifdef CONFIG_EOSM
+    if (!page_fade)
+    {
+        photo_k = to_k;
+        palette_ours();
+        return;
+    }
+    int step = 32;
+    int cur = from_k;
+    while (cur != to_k)
+    {
+        if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned || ui_abort)
+            break;
+        if (cur < to_k) { cur += step; if (cur > to_k) cur = to_k; }
+        else            { cur -= step; if (cur < to_k) cur = to_k; }
+        photo_k = cur;
+        palette_ours();
+    }
+    photo_k = to_k;
+#else
     int step = 12;
     uint32_t us = page_fade ? 1500u : 850u;
     int cur = from_k;
@@ -2262,6 +2527,7 @@ static void palette_ramp_photo(int from_k, int to_k)
         if (cur != to_k) delay_us_20bit(us);
     }
     photo_k = to_k;
+#endif
 }
 
 void fos_port_palette()

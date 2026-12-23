@@ -1227,7 +1227,7 @@ static void palette_fade_to_black(void)
         if (DISPLAY_IS_ON && !ml_shutdown_requested) palette_black();
         return;
     }
-    for (int p = 16; p < 63; p += 16)
+    for (int p = 10; p < 63; p += 11)
     {
         if (!DISPLAY_IS_ON || ml_shutdown_requested) return;
         palette_blend_black(p);
@@ -1334,7 +1334,7 @@ static void palette_fade_from_black(void)
         hud_palette_ensure_opaque(0);
         return;
     }
-    for (int p = 47; p >= 15; p -= 16)
+    for (int p = 54; p >= 10; p -= 11)
     {
         if (!DISPLAY_IS_ON || ml_shutdown_requested)
         {

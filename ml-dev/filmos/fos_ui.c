@@ -36,10 +36,11 @@ static int leave_t;
 static int quit;
 static int boot_then_leave;
 
-/* opening / leaving: crisp 120 ms VSync fade through black */
+/* opening / leaving: smooth 160 ms VSync fade through black */
 static int enter_t;
-#define ENTER_LEN 120
-#define LEAVE_LEN 120
+static int enter_first, leave_first;
+#define ENTER_LEN 160
+#define LEAVE_LEN 160
 
 /* the toast */
 static char toast_msg[240];
@@ -762,6 +763,7 @@ void ui_leave()
     }
     leaving = 1;
     leave_t = 0;
+    leave_first = 1;
 }
 
 void ui_leave_instant()
@@ -1070,16 +1072,33 @@ void fos_ui_run(int open)
                     fos_port_present(cv->px, FOS_W, 0, FOS_H);
                     cv_on_screen = 1;
                     go_shown = 1;
+                    enter_t = 24;
+                    enter_first = 1;
                     if (!opened) { opened = 1; stat.open_ms = fos_port_ms() - t_open; }
                 }
-                enter_t += dt;
-                int k = fos_clamp(48 + enter_t * 208 / ENTER_LEN, 0, 256);
+                else
+                {
+                    int step_dt = dt;
+                    if (enter_first)
+                    {
+                        enter_first = 0;
+                        if (step_dt > 25) step_dt = 25;
+                    }
+                    enter_t += step_dt;
+                }
+                int k = fos_clamp(enter_t * 256 / ENTER_LEN, 0, 256);
                 if (enter_t >= ENTER_LEN) fos_port_palette();
                 else fos_port_fade(k);
             }
             else
             {
-                leave_t += dt;
+                int step_dt = dt;
+                if (leave_first)
+                {
+                    leave_first = 0;
+                    if (step_dt > 25) step_dt = 25;
+                }
+                leave_t += step_dt;
                 int k = fos_clamp(256 - leave_t * 256 / LEAVE_LEN, 0, 256);
                 fos_port_fade(k);
                 if (leave_t >= LEAVE_LEN)

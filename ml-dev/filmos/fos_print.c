@@ -175,6 +175,27 @@ static const uint8_t cr2_srgb_lut[256] =
     248, 249, 249, 249, 250, 250, 251, 251, 252, 252, 253, 253, 254, 254, 255, 255,
 };
 
+/* Precomputed quantization LUTs (offset +32 covers [-32, 287] with zero divisions
+ * and zero clamp branches on ARM946E-S, which has no hardware divide instruction). */
+static uint8_t cr2_q5_r[320], cr2_q5_g[320], cr2_q5_b[320], cr2_q23[320];
+static int cr2_quant_ready;
+
+static void cr2_quant_init(void)
+{
+    if (cr2_quant_ready) return;
+    for (int i = 0; i < 320; i++)
+    {
+        int v = i - 32;
+        int q5 = v <= 0 ? 0 : (v >= 255 ? 5 : (v * 5 / 255));
+        int q23 = v <= 0 ? 0 : (v >= 255 ? 23 : (v * 23 / 255));
+        cr2_q5_r[i] = (uint8_t) (q5 * 36);
+        cr2_q5_g[i] = (uint8_t) (q5 * 6);
+        cr2_q5_b[i] = (uint8_t) q5;
+        cr2_q23[i] = (uint8_t) (217 + q23);
+    }
+    cr2_quant_ready = 1;
+}
+
 static uint8_t cr2_quant(int r, int g, int b, int x, int y)
 {
     static const int8_t bayer[4] = { -18, 6, 18, -6 };
@@ -184,18 +205,9 @@ static uint8_t cr2_quant(int r, int g, int b, int x, int y)
     if (mx - mn <= 14)
     {
         int l = (r * 77 + g * 150 + b * 29) >> 8;
-        int gi = (l + (d >> 2)) * 23 / 255;
-        if (gi < 0) gi = 0;
-        if (gi > 23) gi = 23;
-        return (uint8_t) (217 + gi);
+        return cr2_q23[l + (d >> 2) + 32];
     }
-    int ri = (r + d) * 5 / 255;
-    int gi = (g + d) * 5 / 255;
-    int bi = (b + d) * 5 / 255;
-    if (ri < 0) ri = 0; else if (ri > 5) ri = 5;
-    if (gi < 0) gi = 0; else if (gi > 5) gi = 5;
-    if (bi < 0) bi = 0; else if (bi > 5) bi = 5;
-    return (uint8_t) (1 + ri * 36 + gi * 6 + bi);
+    return (uint8_t) (1 + cr2_q5_r[r + d + 32] + cr2_q5_g[g + d + 32] + cr2_q5_b[b + d + 32]);
 }
 
 static void cr2_build_palette(uint8_t pal[FOS_PRINT_COLOURS][3])
@@ -316,9 +328,16 @@ static int cr2_render_rect(void *f, unsigned strip_off, int w, int h, int orient
     if (out_x0) *out_x0 = dx0;
     if (out_w) *out_w = dw;
 
+    cr2_quant_init();
     int ok = (fos_port_seek(f, (int) strip_off) >= 0);
     if (ok && !portrait)
     {
+        uint16_t sx_off[FOS_PRINT_W];
+        for (int dx = 0; dx < bw; dx++)
+        {
+            int sx = (orient == 3) ? (w - 1 - (dx * w / bw)) : (dx * w / bw);
+            sx_off[dx] = (uint16_t) (sx * 6);
+        }
         int buf_y0 = -1, buf_cnt = 0;
         unsigned file_pos = strip_off;
         for (int dy = 0; dy < bh; dy++)
@@ -353,22 +372,28 @@ static int cr2_render_rect(void *f, unsigned strip_off, int w, int h, int orient
             }
             const uint8_t *src_row = rowbuf + (unsigned) (sy - buf_y0) * row_bytes;
             uint8_t *dst = dst_buf + (by + dy) * dst_pitch + bx;
+            int py = by + dy;
             for (int dx = 0; dx < bw; dx++)
             {
-                int sx = (orient == 3) ? (w - 1 - (dx * w / bw)) : (dx * w / bw);
-                const uint8_t *q = src_row + sx * 6;
-                int rv = ((int) u16le(q)     - 2048) >> 4;
-                int gv = ((int) u16le(q + 2) - 2048) >> 4;
-                int bv = ((int) u16le(q + 4) - 2048) >> 4;
+                const uint16_t *q16 = (const uint16_t *) (src_row + sx_off[dx]);
+                int rv = ((int) q16[0] - 2048) >> 4;
+                int gv = ((int) q16[1] - 2048) >> 4;
+                int bv = ((int) q16[2] - 2048) >> 4;
                 if (rv < 0) rv = 0; else if (rv > 255) rv = 255;
                 if (gv < 0) gv = 0; else if (gv > 255) gv = 255;
                 if (bv < 0) bv = 0; else if (bv > 255) bv = 255;
-                dst[dx] = cr2_quant(cr2_srgb_lut[rv], cr2_srgb_lut[gv], cr2_srgb_lut[bv], bx + dx, by + dy);
+                dst[dx] = cr2_quant(cr2_srgb_lut[rv], cr2_srgb_lut[gv], cr2_srgb_lut[bv], bx + dx, py);
             }
         }
     }
     else if (ok && portrait)
     {
+        uint16_t sy_off[FOS_PRINT_H];
+        for (int dy = 0; dy < bh; dy++)
+        {
+            int sx = (orient == 6) ? (dy * w / bh) : (w - 1 - (dy * w / bh));
+            sy_off[dy] = (uint16_t) (sx * 6);
+        }
         int prev_dx = -1;
         for (int y0 = 0; y0 < h && ok; y0 += chunk_rows)
         {
@@ -390,18 +415,18 @@ static int cr2_render_rect(void *f, unsigned strip_off, int w, int h, int orient
                 if (c1 >= dx0 + dw) c1 = dx0 + dw - 1;
                 for (int dy = 0; dy < bh; dy++)
                 {
-                    int sx = (orient == 6) ? (dy * w / bh) : (w - 1 - (dy * w / bh));
-                    const uint8_t *q = src_row + sx * 6;
-                    int rv = ((int) u16le(q)     - 2048) >> 4;
-                    int gv = ((int) u16le(q + 2) - 2048) >> 4;
-                    int bv = ((int) u16le(q + 4) - 2048) >> 4;
+                    const uint16_t *q16 = (const uint16_t *) (src_row + sy_off[dy]);
+                    int rv = ((int) q16[0] - 2048) >> 4;
+                    int gv = ((int) q16[1] - 2048) >> 4;
+                    int bv = ((int) q16[2] - 2048) >> 4;
                     if (rv < 0) rv = 0; else if (rv > 255) rv = 255;
                     if (gv < 0) gv = 0; else if (gv > 255) gv = 255;
                     if (bv < 0) bv = 0; else if (bv > 255) bv = 255;
                     uint8_t cr = cr2_srgb_lut[rv], cg = cr2_srgb_lut[gv], cb = cr2_srgb_lut[bv];
-                    uint8_t *dst = dst_buf + (by + dy) * dst_pitch;
+                    int py = by + dy;
+                    uint8_t *dst = dst_buf + py * dst_pitch;
                     for (int dx = c0; dx <= c1; dx++)
-                        dst[dx] = cr2_quant(cr, cg, cb, dx, by + dy);
+                        dst[dx] = cr2_quant(cr, cg, cb, dx, py);
                 }
             }
         }
@@ -990,6 +1015,7 @@ static void cr2_blit_rgb_rect(const uint8_t *rgb, int sw, int sh, int orient,
 
 int fos_print_load_cr2_sheet(const char *const *paths, int count, struct fos_print *p)
 {
+    cr2_quant_init();
     memset(p, 0, sizeof(*p));
     if (count <= 0) return 0;
     if (count > FOS_SHEET_MAX) count = FOS_SHEET_MAX;

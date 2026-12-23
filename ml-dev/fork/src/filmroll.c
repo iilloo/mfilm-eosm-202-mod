@@ -1001,15 +1001,14 @@ static void palette_fade_to_black(void)
 {
     if (!page_fade)
     {
-        /* 6-step (~15 ms, < 1 LCD frame) anti-tear snap: perceptually instant
-         * with no visible fade animation, while eliminating the sharp mid-scanout
-         * top/bottom split on DIGIC 5's single-buffered LCD_Palette. */
-        static const uint8_t snap_in[6] = { 12, 24, 36, 48, 57, 63 };
-        for (int s = 0; s < 6; s++)
+        /* 11-step (~18 ms, ~1 LCD frame) anti-tear micro-snap: perceptually instant
+         * with ~9%/step luminance delta to suppress mid-scanout tearing on DIGIC 5. */
+        static const uint8_t snap_in[11] = { 6, 12, 18, 24, 30, 36, 42, 48, 54, 59, 63 };
+        for (int s = 0; s < 11; s++)
         {
             if (!DISPLAY_IS_ON || ml_shutdown_requested) return;
             palette_blend_black(snap_in[s]);
-            if (s < 5) delay_us_20bit(3000u);
+            if (s < 10) delay_us_20bit(1800u);
         }
         return;
     }
@@ -1082,8 +1081,8 @@ static void palette_fade_from_black(void)
 {
     if (!page_fade)
     {
-        static const uint8_t snap_out[5] = { 51, 39, 27, 15, 6 };
-        for (int s = 0; s < 5; s++)
+        static const uint8_t snap_out[10] = { 57, 51, 45, 39, 33, 27, 21, 15, 9, 4 };
+        for (int s = 0; s < 10; s++)
         {
             if (!DISPLAY_IS_ON || ml_shutdown_requested)
             {
@@ -1091,7 +1090,7 @@ static void palette_fade_from_black(void)
                 return;
             }
             palette_blend_black(snap_out[s]);
-            delay_us_20bit(3000u);
+            delay_us_20bit(1800u);
         }
         palette_canon();
         hud_palette_ensure_opaque(0);
@@ -1391,6 +1390,9 @@ static void film_ui_open(int chained)
         msleep(DISPLAY_IS_ON ? 20 : 0);
     }
     int on = DISPLAY_IS_ON;
+    photo_mode = 0;
+    ui_fade_k = 0;
+    photo_k = 0;
     if (on) palette_black();
     canon_gui_disable_front_buffer();
     CancelDateTimer();
@@ -1624,9 +1626,9 @@ static int film_ui_close()
         if (DISPLAY_IS_ON) palette_black();
         msleep(2);
     }
-    /* Settle window: if an in-flight GUIMODE_ML_MENU (93) poke lands right as
+    /* Settle window (20 ms): if an in-flight GUIMODE_ML_MENU (93) poke lands right as
      * Film OS closes, dismiss it cleanly under hardware black before revealing LV. */
-    for (int i = 0; i < 25; i++)
+    for (int i = 0; i < 10; i++)
     {
         if (CURRENT_GUI_MODE != 0)
         {
@@ -2161,6 +2163,23 @@ void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
     int swap_bg = (ui_is_lens_wait && bg_ix && bg_ix != COLOR_BLACK);
     uint32_t bg4 = (uint32_t) bg_ix * 0x01010101u;
     uint32_t blk4 = (uint32_t) COLOR_BLACK * 0x01010101u;
+    if (!swap_bg)
+    {
+        /* Push VRAM rows back-to-back first (minimizing the scanline tear window),
+         * then update shown_sum[] afterwards. */
+        for (int y = y0; y < y1; y++)
+        {
+            if (ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
+                return;
+            const uint8_t *src = rows + (y - y0) * pitch;
+            memcpy(vram + y * BMPPITCH, src, FOS_W);
+            if (idle)
+                memcpy(idle + y * BMPPITCH, src, FOS_W);
+        }
+        for (int y = y0; y < y1; y++)
+            shown_sum[y] = row_sum(rows + (y - y0) * pitch);
+        return;
+    }
     uint8_t line[FOS_W] __attribute__((aligned(4)));
     for (int y = y0; y < y1; y++)
     {
@@ -2168,54 +2187,81 @@ void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
             return;
         const uint8_t *src = rows + (y - y0) * pitch;
         uint8_t *dst = vram + y * BMPPITCH;
-        if (swap_bg)
+        if (((uintptr_t) src & 3) == 0)
         {
-            if (((uintptr_t) src & 3) == 0)
+            const uint32_t *sw = (const uint32_t *) src;
+            uint32_t *lw = (uint32_t *) line;
+            for (int i = 0; i < FOS_W / 4; i++)
             {
-                const uint32_t *sw = (const uint32_t *) src;
-                uint32_t *lw = (uint32_t *) line;
-                for (int i = 0; i < FOS_W / 4; i++)
+                uint32_t w = sw[i];
+                if (w == bg4)
+                    lw[i] = blk4;
+                else if (w == blk4)
+                    lw[i] = bg4;
+                else
                 {
-                    uint32_t w = sw[i];
-                    if (w == bg4)
-                        lw[i] = blk4;
-                    else if (w == blk4)
-                        lw[i] = bg4;
-                    else
+                    uint32_t o = 0;
+                    for (int s = 0; s < 32; s += 8)
                     {
-                        uint32_t o = 0;
-                        for (int s = 0; s < 32; s += 8)
-                        {
-                            uint32_t b = (w >> s) & 0xFFu;
-                            if (b == bg_ix) b = COLOR_BLACK;
-                            else if (b == COLOR_BLACK) b = bg_ix;
-                            o |= b << s;
-                        }
-                        lw[i] = o;
+                        uint32_t b = (w >> s) & 0xFFu;
+                        if (b == bg_ix) b = COLOR_BLACK;
+                        else if (b == COLOR_BLACK) b = bg_ix;
+                        o |= b << s;
                     }
+                    lw[i] = o;
                 }
             }
-            else
-            {
-                for (int x = 0; x < FOS_W; x++)
-                {
-                    uint8_t p = src[x];
-                    line[x] = (p == bg_ix) ? COLOR_BLACK : (p == COLOR_BLACK) ? bg_ix : p;
-                }
-            }
-            memcpy(dst, line, FOS_W);
-            if (idle)
-                memcpy(idle + y * BMPPITCH, line, FOS_W);
-            shown_sum[y] = row_sum(line);
         }
         else
         {
-            memcpy(dst, src, FOS_W);
-            if (idle)
-                memcpy(idle + y * BMPPITCH, src, FOS_W);
-            shown_sum[y] = row_sum(src);
+            for (int x = 0; x < FOS_W; x++)
+            {
+                uint8_t p = src[x];
+                line[x] = (p == bg_ix) ? COLOR_BLACK : (p == COLOR_BLACK) ? bg_ix : p;
+            }
         }
+        memcpy(dst, line, FOS_W);
+        if (idle)
+            memcpy(idle + y * BMPPITCH, line, FOS_W);
+        shown_sum[y] = row_sum(line);
     }
+}
+
+/* Sub-frame micro-stepped hardware palette ramp: breaks any large single-frame
+ * brightness jump into <= 4.7% (fade ON) or <= 9.4% (fade OFF, ~16 ms total)
+ * micro-steps so DIGIC 5's single-buffered LCD_Palette never tears mid-scanout. */
+static void palette_ramp_ui(int from_k, int to_k)
+{
+    int step = page_fade ? 12 : 24;
+    int cur = from_k;
+    while (cur != to_k)
+    {
+        if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned || ui_abort)
+            break;
+        if (cur < to_k) { cur += step; if (cur > to_k) cur = to_k; }
+        else            { cur -= step; if (cur < to_k) cur = to_k; }
+        ui_fade_k = cur;
+        palette_ours();
+        if (cur != to_k) delay_us_20bit(1600u);
+    }
+    ui_fade_k = to_k;
+}
+
+static void palette_ramp_photo(int from_k, int to_k)
+{
+    int step = page_fade ? 12 : 24;
+    int cur = from_k;
+    while (cur != to_k)
+    {
+        if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned || ui_abort)
+            break;
+        if (cur < to_k) { cur += step; if (cur > to_k) cur = to_k; }
+        else            { cur -= step; if (cur < to_k) cur = to_k; }
+        photo_k = cur;
+        palette_ours();
+        if (cur != to_k) delay_us_20bit(1600u);
+    }
+    photo_k = to_k;
 }
 
 void fos_port_palette()
@@ -2234,9 +2280,15 @@ void fos_port_palette()
             LCD_Palette[3 * 8 + 2], LCD_Palette[3 * 9 + 2], LCD_Palette[3 * 10 + 2], LCD_Palette[3 * 11 + 2],
             LCD_Palette[3 * 12 + 2], LCD_Palette[3 * 13 + 2], LCD_Palette[3 * 14 + 2], LCD_Palette[3 * 15 + 2]);
     }
+    int prev_k = (!photo_mode) ? ui_fade_k : 0;
     photo_mode = 0;
-    ui_fade_k = 256;
-    palette_ours();
+    if (!ui_is_lens_wait && DISPLAY_IS_ON && prev_k < 240)
+        palette_ramp_ui(prev_k, 256);
+    else
+    {
+        ui_fade_k = 256;
+        palette_ours();
+    }
     ui_last_palette = get_ms_clock();
 }
 
@@ -2244,9 +2296,17 @@ void fos_port_fade(int k)
 {
     if (ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
         return;
+    int target = COERCE(k, 0, 256);
+    int prev_k = (!photo_mode) ? ui_fade_k : photo_k;
     photo_mode = 0;
-    ui_fade_k = COERCE(k, 0, 256);
-    palette_ours();
+    int diff = target > prev_k ? (target - prev_k) : (prev_k - target);
+    if (!ui_is_lens_wait && DISPLAY_IS_ON && diff > 16)
+        palette_ramp_ui(prev_k, target);
+    else
+    {
+        ui_fade_k = target;
+        palette_ours();
+    }
     ui_last_palette = get_ms_clock();
 }
 
@@ -2254,11 +2314,28 @@ void fos_port_photo(const uint8_t (*pal)[3], int n, int k)
 {
     if (ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
         return;
+    int target = COERCE(k, 0, 256);
+    int prev_k = photo_mode ? photo_k : ui_fade_k;
+    if (target == 0 && photo_mode && !ui_is_lens_wait && DISPLAY_IS_ON && prev_k > 16)
+    {
+        /* Fade out to black using the current photo's palette before swapping */
+        palette_ramp_photo(prev_k, 0);
+        photo_n = COERCE(n, 0, FOS_PRINT_COLOURS);
+        memcpy(photo_pal, pal, photo_n * 3);
+        ui_last_palette = get_ms_clock();
+        return;
+    }
     photo_n = COERCE(n, 0, FOS_PRINT_COLOURS);
     memcpy(photo_pal, pal, photo_n * 3);
-    photo_k = COERCE(k, 0, 256);
     photo_mode = 1;
-    palette_ours();
+    int diff = target > prev_k ? (target - prev_k) : (prev_k - target);
+    if (!ui_is_lens_wait && DISPLAY_IS_ON && diff > 16)
+        palette_ramp_photo(prev_k, target);
+    else
+    {
+        photo_k = target;
+        palette_ours();
+    }
     ui_last_palette = get_ms_clock();
 }
 

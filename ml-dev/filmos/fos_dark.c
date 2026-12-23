@@ -1369,6 +1369,14 @@ static int pv_raw_preview;              /* 1 when showing an undeveloped CR2 pre
 static int pv_dirty;                    /* the picture or the overlay changed */
 static struct fos_print pv_sheet_cache; /* RAM cache for the current undeveloped contact sheet */
 static int pv_sheet_roll, pv_sheet_shot;
+#define PV_FRAME_CACHE_N 4
+struct pv_frame_slot {
+    struct fos_print print;
+    int roll, frame;
+    unsigned stamp;
+};
+static struct pv_frame_slot pv_frame_cache[PV_FRAME_CACHE_N];
+static unsigned pv_frame_lru_seq;
 
 #define FADE_MS 180
 #define INFO_H  44
@@ -1450,6 +1458,57 @@ static void pv_sheet_cache_free(void)
     pv_sheet_shot = 0;
 }
 
+static void pv_frame_cache_free(void)
+{
+    for (int i = 0; i < PV_FRAME_CACHE_N; i++)
+    {
+        if (pv_frame_cache[i].print.px) fos_print_free(&pv_frame_cache[i].print);
+        pv_frame_cache[i].roll = 0;
+        pv_frame_cache[i].frame = 0;
+        pv_frame_cache[i].stamp = 0;
+    }
+}
+
+static int pv_frame_cache_get(int roll, int frame, struct fos_print *dst)
+{
+    for (int i = 0; i < PV_FRAME_CACHE_N; i++)
+    {
+        if (pv_frame_cache[i].print.px && pv_frame_cache[i].roll == roll && pv_frame_cache[i].frame == frame)
+        {
+            dst->px = fos_port_alloc(FOS_PRINT_W * FOS_PRINT_H);
+            if (!dst->px) return 0;
+            memcpy(dst->px, pv_frame_cache[i].print.px, FOS_PRINT_W * FOS_PRINT_H);
+            memcpy(dst->pal, pv_frame_cache[i].print.pal, sizeof(dst->pal));
+            dst->x0 = pv_frame_cache[i].print.x0;
+            dst->w = pv_frame_cache[i].print.w;
+            pv_frame_cache[i].stamp = ++pv_frame_lru_seq;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void pv_frame_cache_put(int roll, int frame, const struct fos_print *src)
+{
+    int best = 0;
+    for (int i = 0; i < PV_FRAME_CACHE_N; i++)
+    {
+        if (!pv_frame_cache[i].print.px) { best = i; break; }
+        if (pv_frame_cache[i].roll == roll && pv_frame_cache[i].frame == frame) { best = i; break; }
+        if (pv_frame_cache[i].stamp < pv_frame_cache[best].stamp) best = i;
+    }
+    if (!pv_frame_cache[best].print.px)
+        pv_frame_cache[best].print.px = fos_port_alloc(FOS_PRINT_W * FOS_PRINT_H);
+    if (!pv_frame_cache[best].print.px) return;
+    memcpy(pv_frame_cache[best].print.px, src->px, FOS_PRINT_W * FOS_PRINT_H);
+    memcpy(pv_frame_cache[best].print.pal, src->pal, sizeof(src->pal));
+    pv_frame_cache[best].print.x0 = src->x0;
+    pv_frame_cache[best].print.w = src->w;
+    pv_frame_cache[best].roll = roll;
+    pv_frame_cache[best].frame = frame;
+    pv_frame_cache[best].stamp = ++pv_frame_lru_seq;
+}
+
 static int can_show_roll(const struct fos_lab_roll *r)
 {
     if (has_prints(r)) return 1;
@@ -1488,8 +1547,20 @@ static void pv_load()
             const struct fos_lab_frame *m = pv_meta_for(pv_cur);
             if (m && m->cr2[0] && !m->missing && !m->jpeg)
             {
-                pv_have = fos_print_load_cr2_preview(m->cr2, &pv_print);
-                if (pv_have) pv_raw_preview = 1;
+                if (pv_frame_cache_get(r->number, pv_cur, &pv_print))
+                {
+                    pv_have = 1;
+                    pv_raw_preview = 1;
+                }
+                else
+                {
+                    pv_have = fos_print_load_cr2_preview(m->cr2, &pv_print);
+                    if (pv_have)
+                    {
+                        pv_raw_preview = 1;
+                        pv_frame_cache_put(r->number, pv_cur, &pv_print);
+                    }
+                }
             }
         }
         else if (r->shot > 0)
@@ -1619,6 +1690,7 @@ void prints_leave()
 {
     pv_zoom_close();
     pv_sheet_cache_free();
+    pv_frame_cache_free();
     if (pv_have) fos_print_free(&pv_print);
     pv_have = 0;
     if (pv_state != PV_NONE) fos_port_palette();
@@ -1790,6 +1862,7 @@ int prints_update(int dt)
             pv_state = PV_NONE;
             pv_zoom_close();
             pv_sheet_cache_free();
+            pv_frame_cache_free();
             if (pv_have) fos_print_free(&pv_print);
             pv_have = 0;
             memset(cv->px, fos_ix(FC(RAMP_GRAY, 0)), FOS_W * FOS_H);

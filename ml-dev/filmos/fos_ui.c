@@ -21,14 +21,14 @@ int ui_paint_ms, ui_paints;
 int ui_coarse;
 
 static struct fos_canvas canvas;
-static uint8_t *buf_cv, *buf_bg, *buf_snap;
+static uint8_t *buf_cv, *buf_bg;
 
 static int screen, screen_from;
 static int dmg_y0 = FOS_H, dmg_y1 = 0;
 static int cv_on_screen;                    /* the screen shows the canvas as it is (no screen change on its way) */
 
 /* screen change in progress */
-static int tr_t, tr_len;                    /* the fade: tr_t counts up to tr_len (ms); 0 = none */
+static int tr_t, tr_len, tr_swapped;        /* hardware palette fade: tr_t -> tr_len (ms); 0 = none */
 static int go_shown;                        /* the screen gone to has reached the panel once */
 #define FADE_LEN 320
 static int leaving;                         /* 1 while the shutter opens on LiveView */
@@ -713,15 +713,9 @@ static void lens_draw()
 void ui_go(int to, int arg, int how)
 {
     /* a screen changes at once (GO_PUSH, GO_POP: deeper into the menus and
-     * back), or through a short dip to black (GO_FADE) where the setting
-     * has it. The fade keeps what is on screen now; that buffer is only
-     * taken the first time one is wanted, and given back once the setting
-     * is off */
-    int fades = fos_port_get(FS_FADE), fade = how == GO_FADE && fades;
-    if (!fades && buf_snap) { fos_port_free(buf_snap); buf_snap = 0; }
-    if (fade && !buf_snap) buf_snap = fos_port_alloc(FOS_W * FOS_H);
-    if (fade && buf_snap) memcpy(buf_snap, cv->px, FOS_W * FOS_H);
-    else fade = 0;
+     * back), or through a hardware palette dip to black (GO_FADE) where the
+     * setting has it — zero software pixel remapping and zero VRAM tearing. */
+    int fade = (how == GO_FADE) && fos_port_get(FS_FADE);
     screen_from = screen;
     if (screen == SCR_SHELF) shelf_leave();
     if (screen == SCR_DEVELOP) develop_leave();
@@ -730,8 +724,9 @@ void ui_go(int to, int arg, int how)
      * megabyte): the shelf's painted labels are given up, and painted again when it is next shown */
     if (to == SCR_DARK || to == SCR_DEVELOP) ui_cans_free();
     screen = to;
-    tr_t = 0;
     tr_len = fade ? FADE_LEN : 0;
+    tr_t = (fade && screen_from == SCR_PRINTS) ? (FADE_LEN * 45 / 100) : 0;
+    tr_swapped = 0;
     go_shown = 0;
     ui_clobbered = 1;               /* the new screen starts from nothing */
     switch (to)
@@ -829,34 +824,10 @@ static void screen_draw()
     }
 }
 
-/* the fade between screens: the old one (the snapshot) sinks into the dark,
- * the new one rises from it, a row at a time straight into the presented
- * rows */
-static uint8_t row_buf[FOS_W];
-static uint8_t dim_lut[256];
-
-static void present_transition(float t)
-{
-    int k = t < 0.45f ? (int) ((1 - t / 0.45f) * 256) : (int) (ease_out((t - 0.45f) / 0.55f) * 256);
-    const uint8_t *src = t < 0.45f ? buf_snap : cv->px;
-    for (int i = 0; i < 256; i++)
-    {
-        fcol c = fos_colour_of(i);
-        dim_lut[i] = fos_ix(FC(FC_RAMP(c), FC_LEVEL(c) * k / 256));
-    }
-    for (int y = 0; y < FOS_H; y++)
-    {
-        for (int x = 0; x < FOS_W; x++)
-            row_buf[x] = dim_lut[src[y * FOS_W + x]];
-        fos_port_present(row_buf, FOS_W, y, y + 1);
-    }
-}
-
 static int ui_alloc()
 {
     buf_cv = fos_port_alloc(FOS_W * FOS_H);
     buf_bg = fos_port_alloc(FOS_W * FOS_H);
-    buf_snap = 0;               /* the fade's, taken when one is first wanted (ui_go) */
     if (!buf_cv || !buf_bg)
     {
         fos_port_free(buf_cv); fos_port_free(buf_bg);
@@ -874,8 +845,8 @@ static void ui_free()
     ui_cans_free();
     fos_port_free(buf_plain);
     buf_plain = 0;
-    fos_port_free(buf_cv); fos_port_free(buf_bg); fos_port_free(buf_snap);
-    buf_cv = buf_bg = buf_snap = 0;
+    fos_port_free(buf_cv); fos_port_free(buf_bg);
+    buf_cv = buf_bg = 0;
 }
 
 void fos_ui_init()
@@ -1008,11 +979,13 @@ void fos_ui_run(int open)
         }
         else
         {
+            /* Keep palette black while first frame copies to VRAM, then snap in cleanly */
             enter_t = ENTER_LEN;
-            fos_port_palette();
+            fos_port_fade(0);
         }
     }
-    tr_t = tr_len = 0;
+    int enter_snap = (!do_fade && open != FOS_OPEN_LENS && !(open == FOS_OPEN_PRINTS && prints_waiting()));
+    tr_t = tr_len = tr_swapped = 0;
     go_shown = 0;
 
     int last = fos_port_ms();
@@ -1123,15 +1096,50 @@ void fos_ui_run(int open)
         int t_present;
         if (in_tr)
         {
-            screen_draw();
+            int mid = tr_len * 45 / 100;
             t_present = fos_port_ms();
-            present_transition((float) tr_t / tr_len);
-            ui_clobbered = 1;       /* the screen only reached the panel composed */
-            cv_on_screen = 0;
+            if (tr_t < mid)
+            {
+                int k = fos_clamp((mid - tr_t) * 256 / mid, 0, 256);
+                fos_port_fade(k);
+            }
+            else
+            {
+                if (!tr_swapped)
+                {
+                    fos_port_fade(0);
+                    screen_draw();
+                    toast_draw();
+                    t_present = fos_port_ms();
+                    fos_port_present(cv->px, FOS_W, 0, FOS_H);
+                    cv_on_screen = 1;
+                    go_shown = 1;
+                    tr_swapped = 1;
+                }
+                float p = (float) (tr_t - mid) / (float) (tr_len - mid);
+                int k = fos_clamp((int) (ease_out(p) * 256.0f), 0, 256);
+                fos_port_fade(k);
+            }
             dmg_y0 = FOS_H; dmg_y1 = 0;
         }
         else
         {
+            if (tr_len)
+            {
+                tr_len = 0;
+                if (!tr_swapped)
+                {
+                    fos_port_fade(0);
+                    screen_draw();
+                    toast_draw();
+                    fos_port_present(cv->px, FOS_W, 0, FOS_H);
+                    cv_on_screen = 1;
+                    go_shown = 1;
+                    tr_swapped = 1;
+                    dmg_y0 = FOS_H; dmg_y1 = 0;
+                }
+                fos_port_palette();
+            }
             if (toast_t < TOAST_LEN)
             {
                 toast_t += dt;
@@ -1149,6 +1157,7 @@ void fos_ui_run(int open)
             {
                 fos_port_present(cv->px + dmg_y0 * FOS_W, FOS_W, dmg_y0, dmg_y1);
                 if (dmg_y0 == 0 && dmg_y1 == FOS_H) cv_on_screen = 1;
+                if (enter_snap) { enter_snap = 0; fos_port_palette(); }
                 if (!opened) { opened = 1; stat.open_ms = fos_port_ms() - t_open; }
             }
             dmg_y0 = FOS_H; dmg_y1 = 0;

@@ -1400,9 +1400,10 @@ static struct fos_cr2_job pv_prefetch;
 static int pv_dir = 1;
 static int pv_idle_t;
 static int pv_fade_ms = 180;
+static int pv_fade_first;
 
 #define FADE_MS      180
-#define FLIP_FADE_MS 50
+#define FLIP_FADE_MS 120
 
 /* Single rolling 345 KB disk cache for the current undeveloped contact sheet */
 #define RAWSHEET_MAGIC 0x52534831u
@@ -1828,6 +1829,7 @@ static void pv_go(int next)
     pv_fade_ms = (next == NEXT_LOAD) ? FLIP_FADE_MS : FADE_MS;
     pv_state = PV_OUT;
     pv_t = 0;
+    pv_fade_first = 1;
     pv_idle_t = 0;
 }
 
@@ -1960,7 +1962,13 @@ void prints_key(int k)
 int prints_update(int dt)
 {
     if (pv_state == PV_NONE) return 0;
-    pv_t += dt;
+    int step_dt = dt;
+    if (pv_fade_first && (pv_state == PV_OUT || pv_state == PV_IN))
+    {
+        pv_fade_first = 0;
+        if (step_dt > 20) step_dt = 20;
+    }
+    pv_t += step_dt;
     switch (pv_state)
     {
         case PV_WAIT:
@@ -1970,6 +1978,7 @@ int prints_update(int dt)
             pv_palette(0);
             pv_state = PV_IN;
             pv_t = fos_port_get(FS_FADE) ? 0 : pv_fade_ms;
+            pv_fade_first = 1;
             pv_info_t = 0;
             pv_idle_t = 0;
             return 1;
@@ -1996,6 +2005,7 @@ int prints_update(int dt)
                 pv_load();
                 pv_state = PV_IN;
                 pv_t = fos_port_get(FS_FADE) ? 0 : fms;
+                pv_fade_first = 1;
                 pv_idle_t = 0;
                 return 1;
             }

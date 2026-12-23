@@ -893,10 +893,11 @@ static void delay_us_20bit(uint32_t us)
 #define DIGIC5_DISP_STATUS    0xC0F1400Cu
 #define DIGIC5_VBLANK_BIT     0x200u
 
-static int hw_vram_slot = 0;
-static int hw_vram_active = 0;
+static uint8_t *hw_vram_cur = 0;
+static volatile int hw_vram_latch_pending = 0;
 static int hw_pal_all_black = 0;
-static int hw_pal_latch_pending = 0;
+static volatile int hw_pal_latch_pending = 0;
+static struct semaphore *hw_disp_sem = 0;
 
 /* Wait until any pending DIGIC 5 DispDev register latch (0xC0F14078 bit 0)
  * has completed at hardware VBlank. Verified from EOS M 2.0.2 ROM1.BIN
@@ -915,11 +916,13 @@ static void hw_wait_latch_done(void)
     if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned)
     {
         hw_pal_latch_pending = 0;
+        hw_vram_latch_pending = 0;
         return;
     }
     if (!((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u))
     {
         hw_pal_latch_pending = 0;
+        hw_vram_latch_pending = 0;
         return;
     }
     uint32_t t0 = GET_DIGIC_TIMER();
@@ -929,6 +932,7 @@ static void hw_wait_latch_done(void)
     }
     uint32_t now = GET_DIGIC_TIMER();
     hw_pal_latch_pending = 0;
+    hw_vram_latch_pending = 0;
     if (!((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u))
     {
         int period = hw_vblank_valid ? (int) ((now - hw_last_vblank_us) & 0xFFFFFu) : 0;
@@ -950,23 +954,31 @@ static int hw_pal_active_bank(void)
 static uint8_t *hw_vram_front(void)
 {
     uint8_t *real = bmp_vram_real();
-    if (!hw_vram_active || !hw_vram_slot) return real;
     uint8_t *idle = bmp_vram_idle();
-    return (idle && idle != real) ? idle : real;
+    if (hw_vram_cur && (hw_vram_cur == real || hw_vram_cur == idle))
+        return hw_vram_cur;
+    return real;
 }
 
 static void hw_vram_restore(void)
 {
     uint8_t *real = bmp_vram_real();
-    if (hw_vram_active && real && DISPLAY_IS_ON)
+    if (hw_vram_cur && real && DISPLAY_IS_ON)
     {
-        uint32_t phys = ((uint32_t) (uintptr_t) real) & ~0x40000000u;
-        *(volatile uint32_t *) DIGIC5_BMP_ADDR_EVEN = phys;
-        *(volatile uint32_t *) DIGIC5_BMP_ADDR_ODD  = phys;
-        *(volatile uint32_t *) DIGIC5_DISP_LATCH    = 1u;
+        if (hw_vram_latch_pending)
+            hw_wait_latch_done();
+        if (hw_vram_cur != real)
+        {
+            uint32_t phys = ((uint32_t) (uintptr_t) real) & ~0x40000000u;
+            *(volatile uint32_t *) DIGIC5_BMP_ADDR_EVEN = phys;
+            *(volatile uint32_t *) DIGIC5_BMP_ADDR_ODD  = phys;
+            *(volatile uint32_t *) DIGIC5_DISP_LATCH    = 1u;
+            hw_vram_latch_pending = 1;
+            hw_wait_latch_done();
+        }
     }
-    hw_vram_slot = 0;
-    hw_vram_active = 0;
+    hw_vram_cur = 0;
+    hw_vram_latch_pending = 0;
 }
 
 static uint32_t canon_pal_saved[256];
@@ -990,9 +1002,10 @@ static void canon_pal_ensure_saved(void)
  * 3. Write the new bank index into 0xC0F143F8, THEN write 1 to 0xC0F14078.
  * 4. If wait_done != 0, wait for VBlank so the new palette is active on screen
  *    before the caller wipes VRAM or mirrors the other bank. */
-static void hw_pal_commit_table(const uint32_t *entries, int wait_done)
+static void hw_pal_commit_table(const uint32_t *entries, int wait_done, int mirror_other)
 {
     if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned) return;
+    int locked = (hw_disp_sem && take_semaphore(hw_disp_sem, 100) == 0);
     if (hw_pal_latch_pending)
         hw_wait_latch_done();
     int new_bank = hw_pal_active_bank() ^ 1;
@@ -1002,8 +1015,16 @@ static void hw_pal_commit_table(const uint32_t *entries, int wait_done)
     *(volatile uint32_t *) DIGIC5_PAL_BANK_SEL = (uint32_t) new_bank;
     *(volatile uint32_t *) DIGIC5_DISP_LATCH   = 1u;
     hw_pal_latch_pending = 1;
-    if (wait_done)
+    if (wait_done || mirror_other)
         hw_wait_latch_done();
+    if (mirror_other)
+    {
+        int other_off = new_bank ? 0 : 0x300;
+        for (int i = 0; i < 255; i++)
+            EngDrvOut(LCD_Palette[3 * i + other_off], entries[i]);
+    }
+    if (locked)
+        give_semaphore(hw_disp_sem);
 }
 #endif
 
@@ -1080,7 +1101,10 @@ static void palette_ours()
     }
 #ifdef CONFIG_EOSM
     if (use_dual)
-        hw_pal_commit_table(tbl, 0);
+    {
+        int is_black = (!photo_mode && ui_fade_k <= 0) || (photo_mode && photo_k <= 0);
+        hw_pal_commit_table(tbl, is_black, 0);
+    }
     else
     {
         EngDrvOut(LCD_Palette[0], blk);
@@ -1107,10 +1131,7 @@ static void palette_black()
     uint32_t tbl[255];
     for (int i = 0; i < 255; i++)
         tbl[i] = blk;
-    hw_pal_commit_table(tbl, 1);
-    int other_off = hw_pal_active_bank() ? 0 : 0x300;
-    for (int i = 0; i < 255; i++)
-        EngDrvOut(LCD_Palette[3 * i + other_off], blk);
+    hw_pal_commit_table(tbl, 1, 1);
     hw_pal_all_black = 1;
     return;
 #else
@@ -1128,10 +1149,7 @@ static void palette_canon()
 #ifdef CONFIG_EOSM
     canon_pal_ensure_saved();
     hw_pal_all_black = 0;
-    hw_pal_commit_table(canon_pal_saved, 1);
-    int other_off = hw_pal_active_bank() ? 0 : 0x300;
-    for (int i = 0; i < 255; i++)
-        EngDrvOut(LCD_Palette[3 * i + other_off], canon_pal_saved[i]);
+    hw_pal_commit_table(canon_pal_saved, 1, 1);
 #else
     for (int i = 0; i < 255; i++)
     {
@@ -1193,7 +1211,7 @@ static void palette_blend_black(int p)
 #endif
     }
 #ifdef CONFIG_EOSM
-    hw_pal_commit_table(tbl, 0);
+    hw_pal_commit_table(tbl, 0, 0);
 #endif
 }
 
@@ -1646,8 +1664,8 @@ static void film_ui_open(int chained)
     ui_fade_k = 0;
     photo_k = 0;
 #ifdef CONFIG_EOSM
-    hw_vram_slot = 0;
-    hw_vram_active = 0;
+    hw_vram_cur = bmp_vram_real();
+    hw_vram_latch_pending = 0;
 #endif
     if (on) palette_black();
     canon_gui_disable_front_buffer();
@@ -1666,6 +1684,7 @@ static void film_ui_open(int chained)
                     memset(idle + BMP_W_MINUS + y * BMPPITCH, COLOR_BLACK, BMP_TOTAL_WIDTH);
             }
         )
+        vram_shown = real;
         bmp_on();
     }
     ui_last_mode_poke = get_ms_clock();
@@ -1786,6 +1805,8 @@ static int film_ui_close()
 {
     photo_mode = 0;
 #ifdef CONFIG_EOSM
+    if (DISPLAY_IS_ON && !ml_shutdown_requested)
+        palette_black();
     hw_vram_restore();
 #endif
     if (ml_shutdown_requested)
@@ -2442,10 +2463,10 @@ void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
             {
                 /* True DIGIC 5 hardware double-buffering: render full frame into the
                  * off-screen BMP buffer, then flip 0xC0F140D0/D4 atomically on VBlank. */
-                hw_wait_latch_done();
-                int next_slot = hw_vram_slot ^ 1;
-                uint8_t *front = hw_vram_slot ? idle : vram;
-                uint8_t *back  = next_slot ? idle : vram;
+                if (hw_vram_latch_pending || hw_pal_latch_pending)
+                    hw_wait_latch_done();
+                uint8_t *front = hw_vram_front();
+                uint8_t *back  = (front == vram) ? idle : vram;
                 for (int y = 0; y < y0; y++)
                     memcpy(back + y * BMPPITCH, front + y * BMPPITCH, FOS_W);
                 for (int y = y0; y < y1; y++)
@@ -2460,12 +2481,14 @@ void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
                 *(volatile uint32_t *) DIGIC5_BMP_ADDR_EVEN = phys;
                 *(volatile uint32_t *) DIGIC5_BMP_ADDR_ODD  = phys;
                 *(volatile uint32_t *) DIGIC5_DISP_LATCH    = 1u;
-                hw_vram_slot = next_slot;
-                hw_vram_active = 1;
+                hw_vram_cur = back;
+                hw_vram_latch_pending = 1;
                 vram_shown = back;
             }
             else
             {
+                if (hw_vram_latch_pending)
+                    hw_wait_latch_done();
                 uint8_t *front = hw_vram_front();
                 for (int y = y0; y < y1; y++)
                 {
@@ -3586,9 +3609,15 @@ static void low_batt_step(int now)
                 peaking_erase_dirty(bmp_vram());
             peaking_drawn = 0;
             peak_dirty_num = 0;
-            palette_canon();
             if (canon_gui_front_buffer_disabled())
-                canon_gui_enable_front_buffer(0);
+            {
+                clear_both_vram_empty();
+                palette_canon();
+                canon_gui_enable_front_buffer(1);
+                redraw();
+            }
+            else
+                palette_canon();
         }
 #ifdef CONFIG_PROP_REQUEST_CHANGE
         if (!dead_batt_shut_sent && dead_batt_since && (now - dead_batt_since >= 4000))
@@ -5338,6 +5367,10 @@ void filmroll_menu_requested()
 static void filmroll_init()
 {
     filmroll_boot_stage = 1;
+#ifdef CONFIG_EOSM
+    if (!hw_disp_sem)
+        hw_disp_sem = create_named_semaphore("mfilm_disp", SEM_CREATE_UNLOCKED);
+#endif
     hud_enabled = 1;                        /* viewfinder is always enabled */
     if (roll_loaded)
         update_log_path();
@@ -5416,9 +5449,14 @@ static void startup_task()
             dbg("startup: dead battery (bars=%d gui=%d) -> yielding immediately to Canon",
                 battery_level_bars, CURRENT_GUI_MODE);
             boot_curtain_finish(0);
+            clear_both_vram_empty();
             palette_canon();
-            canon_gui_enable_front_buffer(0);
+            canon_gui_enable_front_buffer(1);
+            redraw();
             powersave_permit();
+            dead_batt_handled = 1;
+            dead_batt_since = get_ms_clock();
+            if (!dead_batt_since) dead_batt_since = 1;
             return;
         }
         if (ml_started && lens_retracted_now())

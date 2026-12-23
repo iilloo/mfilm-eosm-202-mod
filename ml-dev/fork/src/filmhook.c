@@ -19,7 +19,17 @@
 #include <notify_box.h>
 #include <tasks.h>
 #include <mem.h>
+#include <propvalues.h>
 #include "filmroll.h"
+
+#ifdef CONFIG_EOSM
+static inline int filmhook_battery_dead(void)
+{
+    return (battery_level_bars == 3) || (CURRENT_GUI_MODE == 35);
+}
+#else
+static inline int filmhook_battery_dead(void) { return 0; }
+#endif
 
 volatile int filmroll_lv_af_result = -1;
 volatile int filmroll_lv_af_result_ms = 0;
@@ -414,7 +424,7 @@ static void filmhook_task()
      * DispDev turns the LCD on and bmp_vram() is valid. */
     while (!(DISPLAY_STATEOBJ && DISPLAY_IS_ON && bmp_vram()) &&
            !filmroll_boot_curtain_done && !ml_shutdown_requested &&
-           !is_movie_mode() && get_ms_clock() < 3000)
+           !is_movie_mode() && !filmhook_battery_dead() && get_ms_clock() < 3000)
     {
         msleep(2);
     }
@@ -431,7 +441,7 @@ static void filmhook_task()
      *     light gray-blue at 714 ms vs 8/9 at 634-644 ms), engage LCD_Palette
      *     locking and draw the M-Film boot screen. */
     int stage_a_held = 0;
-    while (!filmroll_boot_curtain_done && !ml_shutdown_requested && !is_movie_mode())
+    while (!filmroll_boot_curtain_done && !ml_shutdown_requested && !is_movie_mode() && !filmhook_battery_dead())
     {
         int now_p2 = get_ms_clock();
         uint8_t *vram_a = bmp_vram();
@@ -462,9 +472,19 @@ static void filmhook_task()
             break;
         msleep(2);
     }
-    if (stage_a_held && (ml_shutdown_requested || is_movie_mode()))
+    if (stage_a_held && (ml_shutdown_requested || is_movie_mode() || filmhook_battery_dead()))
     {
-        canon_gui_enable_front_buffer(0);
+        if (filmhook_battery_dead())
+        {
+            clrscr();
+            uint8_t *idle_d = bmp_vram_idle();
+            uint8_t *real_d = bmp_vram_real();
+            if (idle_d && idle_d != real_d)
+                BMP_LOCK( filmhook_fill_full_vram(idle_d, 0); )
+            canon_gui_enable_front_buffer(1);
+        }
+        else
+            canon_gui_enable_front_buffer(0);
         stage_a_held = 0;
     }
     filmroll_boot_t_init = get_ms_clock();
@@ -496,7 +516,7 @@ static void filmhook_task()
     int last_pct_ms = t_start;
     int last_full_pal_ms = t_start;
     while (!filmroll_boot_curtain_done && !ml_shutdown_requested && !is_movie_mode() &&
-           get_ms_clock() < 8000)
+           !filmhook_battery_dead() && get_ms_clock() < 8000)
     {
         int now = get_ms_clock();
         int disp_on = (DISPLAY_STATEOBJ && DISPLAY_IS_ON);

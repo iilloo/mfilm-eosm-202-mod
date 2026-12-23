@@ -128,17 +128,24 @@ int  fos_print_load_cr2_sheet(const char *const *paths, int count, struct fos_pr
 struct fos_cr2_job {
     void *f;
     uint8_t *rowbuf;
+    uint8_t *rgb;
+    uint8_t *inv;
+    int16_t *err_rows;
     struct fos_print print;
     unsigned strip_off;
     unsigned file_pos;
     int w, h, orient;
     int chunk_rows;
+    int phase;                  /* 0=decode IFD2, 1=median-cut palette, 2=Floyd-Steinberg dither */
     int dy;
+    int dither_y;
+    int npal;
     int buf_y0, buf_cnt;
     int prev_dx;
     int dx0, dw;
     int roll, frame;
     int active;
+    uint8_t by_green[FOS_PRINT_COLOURS];
     uint16_t lut[FOS_PRINT_W];
 };
 int  fos_cr2_job_start(struct fos_cr2_job *j, const char *path, int roll, int frame);

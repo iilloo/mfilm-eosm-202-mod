@@ -889,29 +889,52 @@ static void delay_us_20bit(uint32_t us)
 #define DIGIC5_BMP_ADDR_ODD   0xC0F140D4u
 #define DIGIC5_PAL_BANK_SEL   0xC0F143F8u
 #define DIGIC5_DISP_LATCH     0xC0F14078u
-#define DIGIC5_VSYNC_US       17000u  /* 1 full 60 Hz LCD frame (16.67 ms + margin) */
+#define DIGIC5_DISP_STATUS    0xC0F1400Cu
+#define DIGIC5_VBLANK_BIT     0x200u
 
 static int hw_vram_slot = 0;
 static int hw_vram_active = 0;
-static int hw_vram_flip_ms = 0;
-static uint32_t hw_vram_flip_us = 0;
-static int hw_pal_flip_ms = 0;
-static uint32_t hw_pal_flip_us = 0;
 static int hw_pal_all_black = 0;
 
-static void hw_wait_vsync_since(int last_ms, uint32_t last_us)
+/* Wait for a real DIGIC 5 DispDev VBlank boundary (verified in EOS M 2.0.2 ROM1
+ * VdInterruptHandler @ 0xFF12A0A0): 0xC0F14078 bit 0 self-clears at VBlank, and
+ * 0xC0F1400C bit 9 (0x200) reflects VBlank status. Because 0xC0F143F8 takes
+ * effect immediately rather than being shadow-latched, flipping inside VBlank
+ * prevents top/bottom half-screen tearing on black/UI/photo transitions. */
+static void hw_wait_vblank(void)
 {
-    if (!last_ms) return;
-    int dt_ms = get_ms_clock() - last_ms;
-    if (dt_ms < 0 || dt_ms >= 25) return;
-    uint32_t elapsed = (GET_DIGIC_TIMER() - last_us) & 0xFFFFFu;
-    if (elapsed >= DIGIC5_VSYNC_US) return;
-    uint32_t rem = DIGIC5_VSYNC_US - elapsed;
-    if (rem > 2500u)
-        msleep((int) ((rem - 1500u) / 1000u));
-    elapsed = (GET_DIGIC_TIMER() - last_us) & 0xFFFFFu;
-    if (elapsed < DIGIC5_VSYNC_US)
-        delay_us_20bit(DIGIC5_VSYNC_US - elapsed);
+    static int vsync_logged = 0;
+    if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned) return;
+    uint32_t t0 = GET_DIGIC_TIMER();
+    *(volatile uint32_t *) DIGIC5_DISP_LATCH = 1u;
+    if ((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u)
+    {
+        while (((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u) &&
+               ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < 20000u)
+        {
+        }
+        if (!vsync_logged)
+        {
+            vsync_logged = 1;
+            dbg("vsync: latch-poll dt=%uus", (unsigned int) ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu));
+        }
+        return;
+    }
+    while (((*(volatile uint32_t *) DIGIC5_DISP_STATUS) & DIGIC5_VBLANK_BIT) &&
+           ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < 5000u)
+    {
+    }
+    while (!((*(volatile uint32_t *) DIGIC5_DISP_STATUS) & DIGIC5_VBLANK_BIT) &&
+           ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < 20000u)
+    {
+    }
+    if (!vsync_logged)
+    {
+        vsync_logged = 1;
+        dbg("vsync: status-poll st=%08x dt=%uus",
+            (unsigned int) (*(volatile uint32_t *) DIGIC5_DISP_STATUS),
+            (unsigned int) ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu));
+    }
 }
 
 static int hw_pal_active_bank(void)
@@ -921,17 +944,14 @@ static int hw_pal_active_bank(void)
 
 static int hw_pal_begin_inactive(void)
 {
-    hw_wait_vsync_since(hw_pal_flip_ms, hw_pal_flip_us);
     return (hw_pal_active_bank() ^ 1) ? 0x300 : 0;
 }
 
 static void hw_pal_commit_bank(int off)
 {
+    hw_wait_vblank();
     *(volatile uint32_t *) DIGIC5_PAL_BANK_SEL = off ? 1u : 0u;
     *(volatile uint32_t *) DIGIC5_DISP_LATCH   = 1u;
-    hw_pal_flip_ms = get_ms_clock();
-    if (!hw_pal_flip_ms) hw_pal_flip_ms = 1;
-    hw_pal_flip_us = GET_DIGIC_TIMER();
 }
 
 static uint8_t *hw_vram_front(void)
@@ -954,7 +974,6 @@ static void hw_vram_restore(void)
     }
     hw_vram_slot = 0;
     hw_vram_active = 0;
-    hw_vram_flip_ms = 0;
 }
 #endif
 
@@ -974,11 +993,17 @@ static void palette_ours()
     int bank_off = use_dual ? hw_pal_begin_inactive() : 0;
     hw_pal_all_black = 0;
 #endif
-    if (ui_is_lens_wait)
     {
         uint32_t blk = LCD_Palette[3 * COLOR_BLACK + 2];
-        EngDrvOut(LCD_Palette[0], blk);
-        EngDrvOut(LCD_Palette[0x300], blk);
+#ifdef CONFIG_EOSM
+        if (use_dual)
+            EngDrvOut(LCD_Palette[bank_off], blk);
+        else
+#endif
+        {
+            EngDrvOut(LCD_Palette[0], blk);
+            EngDrvOut(LCD_Palette[0x300], blk);
+        }
     }
     for (int i = 1; i < 255; i++)
     {
@@ -1042,6 +1067,9 @@ static void palette_black()
         for (int i = 0; i < 255; i++)
             EngDrvOut(LCD_Palette[3 * i + bank_off], blk);
         hw_pal_commit_bank(bank_off);
+        int other_off = bank_off ? 0 : 0x300;
+        for (int i = 0; i < 255; i++)
+            EngDrvOut(LCD_Palette[3 * i + other_off], blk);
         hw_pal_all_black = 1;
         return;
     }
@@ -1064,6 +1092,9 @@ static void palette_canon()
     for (int i = 0; i < 255; i++)
         EngDrvOut(LCD_Palette[3 * i + bank_off], LCD_Palette[3 * i + 2]);
     hw_pal_commit_bank(bank_off);
+    int other_off = bank_off ? 0 : 0x300;
+    for (int i = 0; i < 255; i++)
+        EngDrvOut(LCD_Palette[3 * i + other_off], LCD_Palette[3 * i + 2]);
 #else
     for (int i = 0; i < 255; i++)
     {
@@ -1177,7 +1208,12 @@ static void hud_palette_ensure_opaque(int log_drift)
     int drifted = 0;
     int drift_idx = -1;
     uint32_t drift_hw = 0;
-    uint32_t hw0 = shamem_read(LCD_Palette[0]);
+#ifdef CONFIG_EOSM
+    int act_off = hw_pal_active_bank() ? 0x300 : 0;
+#else
+    int act_off = 0;
+#endif
+    uint32_t hw0 = shamem_read(LCD_Palette[act_off]);
     if (hw0 != 0)
     {
         drifted = 1;
@@ -1187,7 +1223,7 @@ static void hud_palette_ensure_opaque(int log_drift)
     for (int k = 0; k < 8 && !drifted; k++)
     {
         int idx = key_ix[k];
-        uint32_t hw = shamem_read(LCD_Palette[3 * idx]);
+        uint32_t hw = shamem_read(LCD_Palette[3 * idx + act_off]);
         if ((hw & 0x3F000000u) != 0x3F000000u)
         {
             drifted = 1;
@@ -1554,8 +1590,6 @@ static void film_ui_open(int chained)
 #ifdef CONFIG_EOSM
     hw_vram_slot = 0;
     hw_vram_active = 0;
-    hw_vram_flip_ms = 0;
-    hw_pal_flip_ms = 0;
     hw_pal_all_black = 0;
 #endif
     if (on) palette_black();
@@ -2348,8 +2382,7 @@ void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
             if (y1 - y0 >= 120)
             {
                 /* True DIGIC 5 hardware double-buffering: render full frame into the
-                 * off-screen BMP buffer, then flip 0xC0F140D0/D4 atomically on VSync. */
-                hw_wait_vsync_since(hw_vram_flip_ms, hw_vram_flip_us);
+                 * off-screen BMP buffer, then flip 0xC0F140D0/D4 atomically on VBlank. */
                 int next_slot = hw_vram_slot ^ 1;
                 uint8_t *front = hw_vram_slot ? idle : vram;
                 uint8_t *back  = next_slot ? idle : vram;
@@ -2364,14 +2397,13 @@ void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
                 for (int y = y1; y < FOS_H; y++)
                     memcpy(back + y * BMPPITCH, front + y * BMPPITCH, FOS_W);
                 uint32_t phys = ((uint32_t) (uintptr_t) back) & ~0x40000000u;
+                hw_wait_vblank();
                 *(volatile uint32_t *) DIGIC5_BMP_ADDR_EVEN = phys;
                 *(volatile uint32_t *) DIGIC5_BMP_ADDR_ODD  = phys;
                 *(volatile uint32_t *) DIGIC5_DISP_LATCH    = 1u;
                 hw_vram_slot = next_slot;
                 hw_vram_active = 1;
-                hw_vram_flip_ms = get_ms_clock();
-                if (!hw_vram_flip_ms) hw_vram_flip_ms = 1;
-                hw_vram_flip_us = GET_DIGIC_TIMER();
+                vram_shown = back;
             }
             else
             {

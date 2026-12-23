@@ -802,6 +802,7 @@ static void poll_frames()
 /* ---------------------------------------------------------------- the film OS host */
 
 static volatile int ui_running = 0;     /* the film OS owns the screen and the buttons */
+static volatile int hud_in_tick = 0;    /* 1 while hud_step() is actively touching VRAM/palette */
 static volatile int ui_is_lens_wait = 0;/* 1 while showing M-Film's retracted-lens prompt (keeps Canon GUI mode 0) */
 static volatile int ui_chain_open = -1; /* >=0: seamlessly chain to another FOS_OPEN_* screen under solid black */
 static volatile int ui_lens_wait_start_ms = 0;
@@ -906,6 +907,9 @@ static int hw_pal_all_black = 0;
  * start of VBlank, so writing 0xC0F143F8 right after hw_wait_latch_done()
  * flips the palette bank cleanly inside VBlank AND in exact lockstep with any
  * pending BMP VRAM flip from fos_port_present() (zero mid-scanout tearing). */
+static uint32_t hw_last_vblank_us = 0;
+static int hw_vblank_valid = 0;
+
 static void hw_wait_latch_done(void)
 {
     static int vsync_logged = 0;
@@ -915,6 +919,11 @@ static void hw_wait_latch_done(void)
     while (((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u) &&
            ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < 40000u)
     {
+    }
+    if (!((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u))
+    {
+        hw_last_vblank_us = GET_DIGIC_TIMER();
+        hw_vblank_valid = 1;
     }
     if (!vsync_logged)
     {
@@ -930,15 +939,71 @@ static int hw_pal_active_bank(void)
 
 static int hw_pal_begin_inactive(void)
 {
+    /* Calibrate 60 Hz VBlank phase if stale (and no BMP flip is already armed)
+     * so even the first frame of a transition hits the CLI VBlank window cleanly. */
+    if (DISPLAY_IS_ON && !ml_shutdown_requested && !shutdown_cleaned &&
+        !((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u))
+    {
+        uint32_t since = (GET_DIGIC_TIMER() - hw_last_vblank_us) & 0xFFFFFu;
+        if (!hw_vblank_valid || since >= 25000u)
+        {
+            *(volatile uint32_t *) DIGIC5_DISP_LATCH = 1u;
+            hw_wait_latch_done();
+        }
+    }
     return (hw_pal_active_bank() ^ 1) ? 0x300 : 0;
 }
 
 static void hw_pal_commit_bank(int off)
 {
+    if (!DISPLAY_IS_ON || ml_shutdown_requested || shutdown_cleaned)
+    {
+        *(volatile uint32_t *) DIGIC5_PAL_BANK_SEL = off ? 1u : 0u;
+        return;
+    }
     if (!((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u))
         *(volatile uint32_t *) DIGIC5_DISP_LATCH = 1u;
+
+    /* Spin with IRQs enabled until ~1.6 ms before expected VBlank, then hold
+     * a short (<= 2.5 ms) CLI critical section so Canon's VdInterruptHandler
+     * / GUI tasks cannot preempt ui_task between 0xC0F14078 clearing and
+     * 0xC0F143F8 flipping (zero mid-scanout tearing). */
+    uint32_t now = GET_DIGIC_TIMER();
+    uint32_t since = (now - hw_last_vblank_us) & 0xFFFFFu;
+    if (hw_vblank_valid && since < 25000u)
+    {
+        uint32_t t0 = now;
+        while (((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u) &&
+               ((GET_DIGIC_TIMER() - t0) & 0xFFFFFu) < 40000u)
+        {
+            uint32_t el = (GET_DIGIC_TIMER() - hw_last_vblank_us) & 0xFFFFFu;
+            if (el >= 15000u)
+            {
+                uint32_t old = cli();
+                uint32_t c0 = GET_DIGIC_TIMER();
+                while (((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u) &&
+                       ((GET_DIGIC_TIMER() - c0) & 0xFFFFFu) < 2500u)
+                {
+                }
+                if (!((*(volatile uint32_t *) DIGIC5_DISP_LATCH) & 1u))
+                {
+                    *(volatile uint32_t *) DIGIC5_PAL_BANK_SEL = off ? 1u : 0u;
+                    hw_last_vblank_us = GET_DIGIC_TIMER();
+                    hw_vblank_valid = 1;
+                    sei(old);
+                    return;
+                }
+                sei(old);
+                break;
+            }
+        }
+    }
     hw_wait_latch_done();
+    uint32_t old = cli();
     *(volatile uint32_t *) DIGIC5_PAL_BANK_SEL = off ? 1u : 0u;
+    hw_last_vblank_us = GET_DIGIC_TIMER();
+    hw_vblank_valid = 1;
+    sei(old);
 }
 
 static uint8_t *hw_vram_front(void)
@@ -1487,6 +1552,9 @@ static void peaking_bw_set(int enable)
 static void film_ui_open(int chained)
 {
     int from_boot = !filmroll_boot_curtain_done;
+    /* Wait for any in-flight hud_step() draw to finish before touching VRAM/palette. */
+    for (int i = 0; i < 25 && hud_in_tick; i++)
+        msleep(2);
     peaking_bw_set(0);
     boot_curtain_finish(0);
     NotifyBoxHide();
@@ -2573,15 +2641,9 @@ void fos_port_palette()
             LCD_Palette[3 * 8 + 2], LCD_Palette[3 * 9 + 2], LCD_Palette[3 * 10 + 2], LCD_Palette[3 * 11 + 2],
             LCD_Palette[3 * 12 + 2], LCD_Palette[3 * 13 + 2], LCD_Palette[3 * 14 + 2], LCD_Palette[3 * 15 + 2]);
     }
-    int prev_k = (!photo_mode) ? ui_fade_k : 0;
     photo_mode = 0;
-    if (!ui_is_lens_wait && DISPLAY_IS_ON && prev_k < 240)
-        palette_ramp_ui(prev_k, 256);
-    else
-    {
-        ui_fade_k = 256;
-        palette_ours();
-    }
+    ui_fade_k = 256;
+    palette_ours();
     ui_last_palette = get_ms_clock();
 }
 
@@ -2589,17 +2651,9 @@ void fos_port_fade(int k)
 {
     if (ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
         return;
-    int target = COERCE(k, 0, 256);
-    int prev_k = (!photo_mode) ? ui_fade_k : photo_k;
     photo_mode = 0;
-    int diff = target > prev_k ? (target - prev_k) : (prev_k - target);
-    if (!ui_is_lens_wait && DISPLAY_IS_ON && diff > 16)
-        palette_ramp_ui(prev_k, target);
-    else
-    {
-        ui_fade_k = target;
-        palette_ours();
-    }
+    ui_fade_k = COERCE(k, 0, 256);
+    palette_ours();
     ui_last_palette = get_ms_clock();
 }
 
@@ -2607,28 +2661,11 @@ void fos_port_photo(const uint8_t (*pal)[3], int n, int k)
 {
     if (ml_shutdown_requested || shutdown_cleaned || ui_abort || (ui_is_lens_wait && (!lv || filmroll_lv_stop_seen)))
         return;
-    int target = COERCE(k, 0, 256);
-    int prev_k = photo_mode ? photo_k : ui_fade_k;
-    if (target == 0 && photo_mode && !ui_is_lens_wait && DISPLAY_IS_ON && prev_k > 16)
-    {
-        /* Fade out to black using the current photo's palette before swapping */
-        palette_ramp_photo(prev_k, 0);
-        photo_n = COERCE(n, 0, FOS_PRINT_COLOURS);
-        memcpy(photo_pal, pal, photo_n * 3);
-        ui_last_palette = get_ms_clock();
-        return;
-    }
     photo_n = COERCE(n, 0, FOS_PRINT_COLOURS);
     memcpy(photo_pal, pal, photo_n * 3);
     photo_mode = 1;
-    int diff = target > prev_k ? (target - prev_k) : (prev_k - target);
-    if (!ui_is_lens_wait && DISPLAY_IS_ON && diff > 16)
-        palette_ramp_photo(prev_k, target);
-    else
-    {
-        photo_k = target;
-        palette_ours();
-    }
+    photo_k = COERCE(k, 0, 256);
+    palette_ours();
     ui_last_palette = get_ms_clock();
 }
 
@@ -4000,7 +4037,14 @@ static int af_sentinel_check_and_mark(void)
 }
 
 /* one HUD refresh; called from the main loop */
-static void hud_step()
+static void hud_step_inner(void);
+static void hud_step(void)
+{
+    hud_in_tick = 1;
+    hud_step_inner();
+    hud_in_tick = 0;
+}
+static void hud_step_inner(void)
 {
     static int sig_valid = 0;
     static int last_sig_meter = 0, last_sig_bar = 0, last_sig_af = 0, last_sig_banner = 0, last_sig_layout = 0, last_sig_qmenu = 0;

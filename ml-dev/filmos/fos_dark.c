@@ -60,9 +60,15 @@ void dark_free()
     dm = 0;
 }
 
+static int rescan_valid, rescan_roll, rescan_shot, rescan_loaded;
+
 static void rescan()
 {
     nrolls = dm ? fos_lab_scan(rolls, MAX_ROLLS) : 0;
+    rescan_valid = dm && nrolls > 0;
+    rescan_roll = ui_roll.number;
+    rescan_shot = ui_roll.shot;
+    rescan_loaded = ui_roll.loaded;
 }
 
 static int roll_index(int number)
@@ -1369,7 +1375,7 @@ static int pv_raw_preview;              /* 1 when showing an undeveloped CR2 pre
 static int pv_dirty;                    /* the picture or the overlay changed */
 static struct fos_print pv_sheet_cache; /* RAM cache for the current undeveloped contact sheet */
 static int pv_sheet_roll, pv_sheet_shot;
-#define PV_FRAME_CACHE_N 6
+#define PV_FRAME_CACHE_N 12
 struct pv_frame_slot {
     struct fos_print print;
     int roll, frame;
@@ -1383,7 +1389,72 @@ static int pv_idle_t;
 static int pv_fade_ms = 180;
 
 #define FADE_MS      180
-#define FLIP_FADE_MS 65
+#define FLIP_FADE_MS 50
+
+/* Single rolling 345 KB disk cache for the current undeveloped contact sheet */
+#define RAWSHEET_MAGIC 0x52534831u
+struct rawsheet_hdr {
+    uint32_t magic;
+    int32_t  roll;
+    int32_t  shot;
+    uint16_t x0, w;
+    uint32_t reserved;
+};
+
+static void rawsheet_cache_path(char *buf, int size)
+{
+    snprintf(buf, (size_t) size, "%sML/DARKROOM/RAWSHEET.BIN", fos_port_card());
+}
+
+static int rawsheet_disk_load(int roll, int shot, struct fos_print *p)
+{
+    char path[64];
+    rawsheet_cache_path(path, sizeof(path));
+    void *f = fos_port_open(path, 0);
+    if (!f) return 0;
+    struct rawsheet_hdr h;
+    int ok = 0;
+    if (fos_port_read(f, &h, (int) sizeof(h)) == (int) sizeof(h) &&
+        h.magic == RAWSHEET_MAGIC && h.roll == roll && h.shot == shot &&
+        h.w <= FOS_PRINT_W)
+    {
+        uint8_t *px = fos_port_alloc(FOS_PRINT_W * FOS_PRINT_H);
+        if (px)
+        {
+            if (fos_port_read(f, p->pal, (int) sizeof(p->pal)) == (int) sizeof(p->pal) &&
+                fos_port_read(f, px, FOS_PRINT_W * FOS_PRINT_H) == FOS_PRINT_W * FOS_PRINT_H)
+            {
+                p->px = px;
+                p->x0 = h.x0;
+                p->w = h.w;
+                ok = 1;
+            }
+            else fos_port_free(px);
+        }
+    }
+    fos_port_close(f);
+    return ok;
+}
+
+static void rawsheet_disk_save(int roll, int shot, const struct fos_print *p)
+{
+    if (!p || !p->px) return;
+    char path[64];
+    rawsheet_cache_path(path, sizeof(path));
+    void *f = fos_port_open(path, 1);
+    if (!f) return;
+    struct rawsheet_hdr h;
+    h.magic = RAWSHEET_MAGIC;
+    h.roll = roll;
+    h.shot = shot;
+    h.x0 = p->x0;
+    h.w = p->w;
+    h.reserved = 0;
+    fos_port_write(f, &h, (int) sizeof(h));
+    fos_port_write(f, p->pal, (int) sizeof(p->pal));
+    fos_port_write(f, p->px, FOS_PRINT_W * FOS_PRINT_H);
+    fos_port_close(f);
+}
 #define INFO_H  44
 
 /* Looking into a print (a frame developed medium or large has a zoom file,
@@ -1604,14 +1675,21 @@ static void pv_load()
             }
             if (!pv_have)
             {
-                int cnt = r->shot > FOS_SHEET_MAX ? FOS_SHEET_MAX : r->shot;
-                const char *paths[FOS_SHEET_MAX];
-                for (int k = 0; k < cnt; k++)
+                int from_disk = rawsheet_disk_load(r->number, r->shot, &pv_print);
+                if (from_disk)
+                    pv_have = 1;
+                else
                 {
-                    const struct fos_lab_frame *m = pv_meta_for(k + 1);
-                    paths[k] = (m && m->cr2[0] && !m->missing && !m->jpeg) ? m->cr2 : 0;
+                    int cnt = r->shot > FOS_SHEET_MAX ? FOS_SHEET_MAX : r->shot;
+                    const char *paths[FOS_SHEET_MAX];
+                    for (int k = 0; k < cnt; k++)
+                    {
+                        const struct fos_lab_frame *m = pv_meta_for(k + 1);
+                        paths[k] = (m && m->cr2[0] && !m->missing && !m->jpeg) ? m->cr2 : 0;
+                    }
+                    pv_have = fos_print_load_cr2_sheet(paths, cnt, &pv_print);
+                    if (pv_have) rawsheet_disk_save(r->number, r->shot, &pv_print);
                 }
-                pv_have = fos_print_load_cr2_sheet(paths, cnt, &pv_print);
                 if (pv_have)
                 {
                     pv_raw_preview = 1;
@@ -1687,7 +1765,9 @@ void prints_enter(int arg)
     pv_have = 0;
     pv_raw_preview = 0;
     dark_mem();
-    rescan();
+    if (!rescan_valid || nrolls <= 0 ||
+        ui_roll.number != rescan_roll || ui_roll.shot != rescan_shot || ui_roll.loaded != rescan_loaded)
+        rescan();
     int i = arg ? roll_index(arg) : -1;
     if (i < 0 || !can_show_roll(&rolls[i])) i = prints_roll_at(0, 1);
     pv_open_roll(i);
@@ -1925,16 +2005,17 @@ int prints_update(int dt)
              * pressing SET to enter full-screen is instant; in single view (pv_mode),
              * prefetch the adjacent frames along pv_dir. */
             pv_idle_t += dt;
-            if (pv_raw_preview && pv_roll >= 0 && pv_frames >= 1 && pv_idle_t >= 60 &&
+            if (pv_raw_preview && pv_roll >= 0 && pv_frames >= 1 && pv_idle_t >= 20 &&
                 (!pv_mode || pv_frames > 1))
             {
                 const struct fos_lab_roll *r = &rolls[pv_roll];
                 if (!pv_mode && pv_prefetch.active &&
-                    (pv_prefetch.roll != r->number || pv_prefetch.frame != pv_cur))
+                    (pv_prefetch.roll != r->number ||
+                     (pv_prefetch.frame != pv_cur && pv_prefetch.frame != pv_cur + 1 && pv_prefetch.frame != pv_cur - 1)))
                     fos_cr2_job_abort(&pv_prefetch);
                 if (pv_prefetch.active)
                 {
-                    int st = fos_cr2_job_step(&pv_prefetch, 48);
+                    int st = fos_cr2_job_step(&pv_prefetch, 120);
                     if (st == 1)
                     {
                         pv_frame_cache_put(pv_prefetch.roll, pv_prefetch.frame, &pv_prefetch.print);
@@ -1944,10 +2025,18 @@ int prints_update(int dt)
                 }
                 else
                 {
-                    int cands[2];
+                    int cands[3];
                     int ncands;
-                    if (!pv_mode) { cands[0] = pv_cur; ncands = 1; }
-                    else          { cands[0] = pv_cur + pv_dir; cands[1] = pv_cur - pv_dir; ncands = 2; }
+                    if (!pv_mode)
+                    {
+                        cands[0] = pv_cur; cands[1] = pv_cur + 1; cands[2] = pv_cur - 1;
+                        ncands = 3;
+                    }
+                    else
+                    {
+                        cands[0] = pv_cur + pv_dir; cands[1] = pv_cur + 2 * pv_dir; cands[2] = pv_cur - pv_dir;
+                        ncands = 3;
+                    }
                     for (int ci = 0; ci < ncands; ci++)
                     {
                         int fno = cands[ci];

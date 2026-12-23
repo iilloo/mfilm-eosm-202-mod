@@ -1114,10 +1114,10 @@ int fos_cr2_job_step(struct fos_cr2_job *j, int max_rows)
             return 1;
         }
         memset(hist, 0, 32768 * sizeof(uint16_t));
-        for (int y = 0; y < FOS_PRINT_H; y += 2)
+        for (int y = 0; y < FOS_PRINT_H; y += 4)
         {
             const uint8_t *row = j->rgb + y * FOS_PRINT_W * 3;
-            for (int x = j->dx0; x < j->dx0 + j->dw; x += 2)
+            for (int x = j->dx0; x < j->dx0 + j->dw; x += 4)
             {
                 const uint8_t *p = row + x * 3;
                 int key = ((p[0] & 0xF8) << 7) | ((p[1] & 0xF8) << 2) | (p[2] >> 3);
@@ -1192,12 +1192,18 @@ int fos_cr2_job_step(struct fos_cr2_job *j, int max_rows)
             if (j->rgb)
             {
                 uint8_t *dst = j->rgb + dy * FOS_PRINT_W * 3;
-                for (int dx = 0; dx < FOS_PRINT_W; dx++)
+                if (dy > 0 && sy == j->prev_dx)
+                    memcpy(dst, dst - FOS_PRINT_W * 3, FOS_PRINT_W * 3);
+                else
                 {
-                    const uint16_t *q16 = (const uint16_t *) (src_row + j->lut[dx]);
-                    dst[dx * 3 + 0] = cr2_lin12_srgb((int) q16[0]);
-                    dst[dx * 3 + 1] = cr2_lin12_srgb((int) q16[1]);
-                    dst[dx * 3 + 2] = cr2_lin12_srgb((int) q16[2]);
+                    for (int dx = 0; dx < FOS_PRINT_W; dx++)
+                    {
+                        const uint16_t *q16 = (const uint16_t *) (src_row + j->lut[dx]);
+                        dst[dx * 3 + 0] = cr2_lin12_srgb((int) q16[0]);
+                        dst[dx * 3 + 1] = cr2_lin12_srgb((int) q16[1]);
+                        dst[dx * 3 + 2] = cr2_lin12_srgb((int) q16[2]);
+                    }
+                    j->prev_dx = sy;
                 }
             }
             else

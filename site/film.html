@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="th" data-lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Film · M-Film</title>
+<meta name="description" content="A film look in M-Film, the film camera interface for Canon and Sony cameras.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="M-Film">
+<meta property="og:title" content="Film · M-Film">
+<meta property="og:description" content="A film look in M-Film, the film camera interface for Canon and Sony cameras.">
+<meta property="og:image" content="https://mfilm.app/assets/img/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@mfilm_official">
+<link rel="icon" href="assets/img/mfilm.png">
+<link rel="stylesheet" href="assets/css/v2.css?v=28">
+</head>
+<body data-page="film">
+<main>
+  <section class="wrap" style="padding-top:40px">
+    <a class="link small" href="films.html">← <span class="en">All films</span><span class="th">ฟิล์มทั้งหมด</span></a>
+    <div class="fd">
+      <div>
+        <figure id="f-photo" class="fd-photo" hidden></figure>
+        <div class="compare" id="cmp" aria-label="Compare films, drag or use arrow keys">
+          <img id="cmp-a" alt="">
+          <img id="cmp-b" class="b" alt="">
+          <span class="tag l" id="tag-a"></span><span class="tag r" id="tag-b"></span>
+          <span class="handle"></span>
+        </div>
+        <div style="display:flex;gap:12px;align-items:center;margin-top:14px;flex-wrap:wrap">
+          <span class="faint small"><span class="en">Compare with</span><span class="th">เทียบกับ</span></span>
+          <span class="select"><select id="cmp-sel" aria-label="Compare with"></select></span>
+          <span class="film-chips" id="cmp-scene" style="margin-top:0" hidden></span>
+        </div>
+        <p id="cmp-cap" class="cmp-cap"></p>
+      </div>
+      <aside>
+        <p class="label" id="f-shelf"></p>
+        <h1 id="f-name" style="font-size:var(--headline);line-height:1.05;margin:10px 0 14px"></h1>
+        <p class="muted" id="f-desc"></p>
+        <dl class="spec" id="spec" style="margin-top:28px"></dl>
+        <a class="btn" style="margin-top:28px" href="try.html"><span class="en">Shoot it on a camera →</span><span class="th">ลองถ่ายด้วยฟิล์มนี้ →</span></a>
+      </aside>
+    </div>
+    <nav class="pn" id="pn"></nav>
+  </section>
+
+  <section class="band wrap">
+    <div class="band-head"><h2 style="font-size:28px"><span class="en">On the same shelf</span><span class="th">ฟิล์มในหมวดเดียวกัน</span></h2></div>
+    <div class="lt" id="more"></div>
+  </section>
+
+  <nav class="next wrap"><a href="films.html"><span><span class="label"><span class="en">Back to</span><span class="th">กลับไปที่</span></span><b><span class="en">The whole shelf</span><span class="th">ชั้นฟิล์มทั้งหมด</span></b></span><span class="arrow">→</span></a></nav>
+</main>
+<script src="assets/js/config.js?v=28"></script>
+<script src="assets/js/data.js?v=28"></script>
+<script src="assets/js/app.js?v=28"></script>
+</body>
+</html>

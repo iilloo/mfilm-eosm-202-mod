@@ -1,0 +1,748 @@
+{
+ "generated": "2026-12-15",
+ "by": "scripts/develop-web-photos.py",
+ "tables": "# file, film stock, made from, SHA-256 (tools/gentables.py)",
+ "films": {
+  "portra400": {
+   "src": "assets/img/bkk/portra400.jpg",
+   "small": "assets/img/bkk/portra400-s.jpg",
+   "scene": "Man walking a dog by the canal",
+   "time": "day",
+   "raw": "DSC05722.ARW"
+  },
+  "ektar100": {
+   "src": "assets/img/bkk/ektar100.jpg",
+   "small": "assets/img/bkk/ektar100-s.jpg",
+   "scene": "Orange taxi and shophouses",
+   "time": "golden-hour",
+   "raw": "DSC05737.ARW"
+  },
+  "gold200": {
+   "src": "assets/img/bkk/gold200.jpg",
+   "small": "assets/img/bkk/gold200-s.jpg",
+   "scene": "Shophouse facade with Santa decoration in warm light",
+   "time": "golden-hour",
+   "raw": "DSC05752.ARW"
+  },
+  "superia400": {
+   "src": "assets/img/bkk/superia400.jpg",
+   "small": "assets/img/bkk/superia400-s.jpg",
+   "scene": "Thai mural in a passage",
+   "time": "dusk",
+   "raw": "DSC09838.ARW"
+  },
+  "portra160": {
+   "src": "assets/img/bkk/portra160.jpg",
+   "small": "assets/img/bkk/portra160-s.jpg",
+   "scene": "Station facade and tracks",
+   "time": "day",
+   "raw": "DSC05686.ARW"
+  },
+  "portra800": {
+   "src": "assets/img/bkk/portra800.jpg",
+   "small": "assets/img/bkk/portra800-s.jpg",
+   "scene": "Elephant mural on a car park at dusk",
+   "time": "dusk",
+   "raw": "DSC09880.ARW"
+  },
+  "portra160nc": {
+   "src": "assets/img/bkk/portra160nc.jpg",
+   "small": "assets/img/bkk/portra160nc-s.jpg",
+   "scene": "Platform 4 in perspective",
+   "time": "day",
+   "raw": "DSC05696.ARW"
+  },
+  "portra160vc": {
+   "src": "assets/img/bkk/portra160vc.jpg",
+   "small": "assets/img/bkk/portra160vc-s.jpg",
+   "scene": "Red Bangkok mailbox",
+   "time": "golden-hour",
+   "raw": "DSC05747.ARW"
+  },
+  "portra400nc": {
+   "src": "assets/img/bkk/portra400nc.jpg",
+   "small": "assets/img/bkk/portra400nc-s.jpg",
+   "scene": "Unfinished building",
+   "time": "golden-hour",
+   "raw": "DSC05761.ARW"
+  },
+  "portra400vc": {
+   "src": "assets/img/bkk/portra400vc.jpg",
+   "small": "assets/img/bkk/portra400vc-s.jpg",
+   "scene": "Mural of a girl on a gable wall",
+   "time": "golden-hour",
+   "raw": "DSC05741.ARW"
+  },
+  "portra400uc": {
+   "src": "assets/img/bkk/portra400uc.jpg",
+   "small": "assets/img/bkk/portra400uc-s.jpg",
+   "scene": "Song Wat shophouse facade",
+   "time": "dusk",
+   "raw": "DSC09852.ARW"
+  },
+  "elite200": {
+   "src": "assets/img/bkk/elite200.jpg",
+   "small": "assets/img/bkk/elite200-s.jpg",
+   "scene": "Hua Lamphong facade with vans",
+   "time": "day",
+   "raw": "DSC05715.ARW"
+  },
+  "elite400": {
+   "src": "assets/img/bkk/elite400.jpg",
+   "small": "assets/img/bkk/elite400-s.jpg",
+   "scene": "Covered trucks on a street",
+   "time": "golden-hour",
+   "raw": "DSC05743.ARW"
+  },
+  "pro160c": {
+   "src": "assets/img/bkk/pro160c.jpg",
+   "small": "assets/img/bkk/pro160c-s.jpg",
+   "scene": "Canal and hotel",
+   "time": "day",
+   "raw": "DSC05725.ARW"
+  },
+  "pro400h": {
+   "src": "assets/img/bkk/pro400h.jpg",
+   "small": "assets/img/bkk/pro400h-s.jpg",
+   "scene": "Pink blossom and building",
+   "time": "day",
+   "raw": "DSC05719.ARW"
+  },
+  "pro800z": {
+   "src": "assets/img/bkk/pro800z.jpg",
+   "small": "assets/img/bkk/pro800z-s.jpg",
+   "scene": "SOUL SONGWAT sign on a shophouse",
+   "time": "dusk",
+   "raw": "DSC09843.ARW"
+  },
+  "reala100": {
+   "src": "assets/img/bkk/reala100.jpg",
+   "small": "assets/img/bkk/reala100-s.jpg",
+   "scene": "Carriage door",
+   "time": "day",
+   "raw": "DSC05689.ARW"
+  },
+  "superia100": {
+   "src": "assets/img/bkk/superia100.jpg",
+   "small": "assets/img/bkk/superia100-s.jpg",
+   "scene": "Green carriage",
+   "time": "day",
+   "raw": "DSC05691.ARW"
+  },
+  "superia200": {
+   "src": "assets/img/bkk/superia200.jpg",
+   "small": "assets/img/bkk/superia200-s.jpg",
+   "scene": "Pigeons by the canal",
+   "time": "day",
+   "raw": "DSC05718.ARW"
+  },
+  "superia800": {
+   "src": "assets/img/bkk/superia800.jpg",
+   "small": "assets/img/bkk/superia800-s.jpg",
+   "scene": "Shophouse street, Song Wat",
+   "time": "dusk",
+   "raw": "DSC09857.ARW"
+  },
+  "superia1600": {
+   "src": "assets/img/bkk/superia1600.jpg",
+   "small": "assets/img/bkk/superia1600-s.jpg",
+   "scene": "Car park at night",
+   "time": "night",
+   "raw": "DSC09892.ARW"
+  },
+  "xtra800": {
+   "src": "assets/img/bkk/xtra800.jpg",
+   "small": "assets/img/bkk/xtra800-s.jpg",
+   "scene": "7-Eleven wall at night",
+   "time": "night",
+   "raw": "DSC09882.ARW"
+  },
+  "vista200": {
+   "src": "assets/img/bkk/vista200.jpg",
+   "small": "assets/img/bkk/vista200-s.jpg",
+   "scene": "Tuk-tuk detail, Song Wat",
+   "time": "dusk",
+   "raw": "DSC09849.ARW"
+  },
+  "ultra100": {
+   "src": "assets/img/bkk/ultra100.jpg",
+   "small": "assets/img/bkk/ultra100-s.jpg",
+   "scene": "Row of Vespas",
+   "time": "golden-hour",
+   "raw": "DSC05765.ARW"
+  },
+  "redscale100": {
+   "src": "assets/img/bkk/redscale100.jpg",
+   "small": "assets/img/bkk/redscale100-s.jpg",
+   "scene": "Sunset over the river with silhouettes",
+   "time": "dusk",
+   "raw": "DSC09821.ARW"
+  },
+  "portra800p1": {
+   "src": "assets/img/bkk/portra800p1.jpg",
+   "small": "assets/img/bkk/portra800p1-s.jpg",
+   "scene": "Soi Sauce street at dusk",
+   "time": "dusk",
+   "raw": "DSC09886.ARW"
+  },
+  "portra800p2": {
+   "src": "assets/img/bkk/portra800p2.jpg",
+   "small": "assets/img/bkk/portra800p2-s.jpg",
+   "scene": "Light streaks and moon from a moving car",
+   "time": "night",
+   "raw": "DSC09931.ARW"
+  },
+  "ultramax400": {
+   "src": "assets/img/bkk/ultramax400.jpg",
+   "small": "assets/img/bkk/ultramax400-s.jpg",
+   "scene": "Cat on a ledge at night",
+   "time": "night",
+   "raw": "DSC09894.ARW"
+  },
+  "c200": {
+   "src": "assets/img/bkk/c200.jpg",
+   "small": "assets/img/bkk/c200-s.jpg",
+   "scene": "Canal walk, Hua Lamphong",
+   "time": "day",
+   "raw": "DSC05716.ARW"
+  },
+  "xtra400": {
+   "src": "assets/img/bkk/xtra400.jpg",
+   "small": "assets/img/bkk/xtra400-s.jpg",
+   "scene": "Yaowarat neon street",
+   "time": "night",
+   "raw": "DSC09900.ARW"
+  },
+  "velvia50": {
+   "src": "assets/img/bkk/velvia50.jpg",
+   "small": "assets/img/bkk/velvia50-s.jpg",
+   "scene": "Red peacock flower",
+   "time": "day",
+   "raw": "DSC05734.ARW"
+  },
+  "velvia100": {
+   "src": "assets/img/bkk/velvia100.jpg",
+   "small": "assets/img/bkk/velvia100-s.jpg",
+   "scene": "White stupas against the sky",
+   "time": "golden-hour",
+   "raw": "DSC05739.ARW"
+  },
+  "provia100f": {
+   "src": "assets/img/bkk/provia100f.jpg",
+   "small": "assets/img/bkk/provia100f-s.jpg",
+   "scene": "Clouds over the station roof",
+   "time": "day",
+   "raw": "DSC05693.ARW"
+  },
+  "provia400f": {
+   "src": "assets/img/bkk/provia400f.jpg",
+   "small": "assets/img/bkk/provia400f-s.jpg",
+   "scene": "Green tuk-tuk in motion",
+   "time": "night",
+   "raw": "DSC09913.ARW"
+  },
+  "provia400x": {
+   "src": "assets/img/bkk/provia400x.jpg",
+   "small": "assets/img/bkk/provia400x-s.jpg",
+   "scene": "River boats at dusk",
+   "time": "dusk",
+   "raw": "DSC09824.ARW"
+  },
+  "astia100f": {
+   "src": "assets/img/bkk/astia100f.jpg",
+   "small": "assets/img/bkk/astia100f-s.jpg",
+   "scene": "White flowers",
+   "time": "day",
+   "raw": "DSC05714.ARW"
+  },
+  "sensia100": {
+   "src": "assets/img/bkk/sensia100.jpg",
+   "small": "assets/img/bkk/sensia100-s.jpg",
+   "scene": "Boat pier on the canal",
+   "time": "day",
+   "raw": "DSC05723.ARW"
+  },
+  "kodachrome25": {
+   "src": "assets/img/bkk/kodachrome25.jpg",
+   "small": "assets/img/bkk/kodachrome25-s.jpg",
+   "scene": "Breeze-block facade",
+   "time": "golden-hour",
+   "raw": "DSC05749.ARW"
+  },
+  "kodachrome64": {
+   "src": "assets/img/bkk/kodachrome64.jpg",
+   "small": "assets/img/bkk/kodachrome64-s.jpg",
+   "scene": "Station tower",
+   "time": "day",
+   "raw": "DSC05712.ARW"
+  },
+  "kodachrome200": {
+   "src": "assets/img/bkk/kodachrome200.jpg",
+   "small": "assets/img/bkk/kodachrome200-s.jpg",
+   "scene": "River with the cat balloon",
+   "time": "dusk",
+   "raw": "DSC09832.ARW"
+  },
+  "e100gx": {
+   "src": "assets/img/bkk/e100gx.jpg",
+   "small": "assets/img/bkk/e100gx-s.jpg",
+   "scene": "Tender and purple carriage",
+   "time": "day",
+   "raw": "DSC05698.ARW"
+  },
+  "e100vs": {
+   "src": "assets/img/bkk/e100vs.jpg",
+   "small": "assets/img/bkk/e100vs-s.jpg",
+   "scene": "THAILAND tuk-tuk at a crossing",
+   "time": "golden-hour",
+   "raw": "DSC05744.ARW"
+  },
+  "elitechrome200": {
+   "src": "assets/img/bkk/elitechrome200.jpg",
+   "small": "assets/img/bkk/elitechrome200-s.jpg",
+   "scene": "Krung Thep / BANGKOK station sign",
+   "time": "day",
+   "raw": "DSC05683.ARW"
+  },
+  "elitechrome400": {
+   "src": "assets/img/bkk/elitechrome400.jpg",
+   "small": "assets/img/bkk/elitechrome400-s.jpg",
+   "scene": "Car port and tower",
+   "time": "golden-hour",
+   "raw": "DSC05756.ARW"
+  },
+  "extracolor100": {
+   "src": "assets/img/bkk/extracolor100.jpg",
+   "small": "assets/img/bkk/extracolor100-s.jpg",
+   "scene": "RENIM PROJECT facade",
+   "time": "golden-hour",
+   "raw": "DSC05767.ARW"
+  },
+  "precisa100": {
+   "src": "assets/img/bkk/precisa100.jpg",
+   "small": "assets/img/bkk/precisa100-s.jpg",
+   "scene": "Canal water reflections",
+   "time": "day",
+   "raw": "DSC05728.ARW"
+  },
+  "elite100xpro": {
+   "src": "assets/img/bkk/elite100xpro.jpg",
+   "small": "assets/img/bkk/elite100xpro-s.jpg",
+   "scene": "Orange cups on a cooler",
+   "time": "dusk",
+   "raw": "DSC09842.ARW"
+  },
+  "superia200xpro": {
+   "src": "assets/img/bkk/superia200xpro.jpg",
+   "small": "assets/img/bkk/superia200xpro-s.jpg",
+   "scene": "Scooter seat with a coconut",
+   "time": "dusk",
+   "raw": "DSC09859.ARW"
+  },
+  "xproslide200": {
+   "src": "assets/img/bkk/xproslide200.jpg",
+   "small": "assets/img/bkk/xproslide200-s.jpg",
+   "scene": "Owl sticker on a car",
+   "time": "dusk",
+   "raw": "DSC09863.ARW"
+  },
+  "e100": {
+   "src": "assets/img/bkk/e100.jpg",
+   "small": "assets/img/bkk/e100-s.jpg",
+   "scene": "Canal and sky, Hua Lamphong",
+   "time": "day",
+   "raw": "DSC05733.ARW"
+  },
+  "hp5": {
+   "src": "assets/img/bkk/hp5.jpg",
+   "small": "assets/img/bkk/hp5-s.jpg",
+   "scene": "Platform booth, light and shadow",
+   "time": "day",
+   "raw": "DSC05680.ARW"
+  },
+  "trix400": {
+   "src": "assets/img/bkk/trix400.jpg",
+   "small": "assets/img/bkk/trix400-s.jpg",
+   "scene": "Graffiti on shutters",
+   "time": "dusk",
+   "raw": "DSC09854.ARW"
+  },
+  "tmax100": {
+   "src": "assets/img/bkk/tmax100.jpg",
+   "small": "assets/img/bkk/tmax100-s.jpg",
+   "scene": "Stained arch window, Hua Lamphong",
+   "time": "day",
+   "raw": "DSC05690.ARW"
+  },
+  "tmax400": {
+   "src": "assets/img/bkk/tmax400.jpg",
+   "small": "assets/img/bkk/tmax400-s.jpg",
+   "scene": "Backlit platform",
+   "time": "day",
+   "raw": "DSC05702.ARW"
+  },
+  "tmax3200": {
+   "src": "assets/img/bkk/tmax3200.jpg",
+   "small": "assets/img/bkk/tmax3200-s.jpg",
+   "scene": "Cranes through a fence at night",
+   "time": "night",
+   "raw": "DSC09881.ARW"
+  },
+  "bw400cn": {
+   "src": "assets/img/bkk/bw400cn.jpg",
+   "small": "assets/img/bkk/bw400cn-s.jpg",
+   "scene": "Man on a bench from behind, green train",
+   "time": "day",
+   "raw": "DSC05697.ARW"
+  },
+  "hie": {
+   "src": "assets/img/bkk/hie.jpg",
+   "small": "assets/img/bkk/hie-s.jpg",
+   "scene": "Tree against old windows",
+   "time": "golden-hour",
+   "raw": "DSC05768.ARW"
+  },
+  "delta100": {
+   "src": "assets/img/bkk/delta100.jpg",
+   "small": "assets/img/bkk/delta100-s.jpg",
+   "scene": "Hall with a white box",
+   "time": "day",
+   "raw": "DSC05694.ARW"
+  },
+  "delta400": {
+   "src": "assets/img/bkk/delta400.jpg",
+   "small": "assets/img/bkk/delta400-s.jpg",
+   "scene": "Narrow alley",
+   "time": "golden-hour",
+   "raw": "DSC05753.ARW"
+  },
+  "delta3200": {
+   "src": "assets/img/bkk/delta3200.jpg",
+   "small": "assets/img/bkk/delta3200-s.jpg",
+   "scene": "Motion blur from a tuk-tuk",
+   "time": "night",
+   "raw": "DSC09916.ARW"
+  },
+  "fp4": {
+   "src": "assets/img/bkk/fp4.jpg",
+   "small": "assets/img/bkk/fp4-s.jpg",
+   "scene": "Steam locomotive 61",
+   "time": "day",
+   "raw": "DSC05687.ARW"
+  },
+  "panf50": {
+   "src": "assets/img/bkk/panf50.jpg",
+   "small": "assets/img/bkk/panf50-s.jpg",
+   "scene": "Buildings against blue sky",
+   "time": "golden-hour",
+   "raw": "DSC05764.ARW"
+  },
+  "hps800": {
+   "src": "assets/img/bkk/hps800.jpg",
+   "small": "assets/img/bkk/hps800-s.jpg",
+   "scene": "Temple roof edge with crescent moon",
+   "time": "dusk",
+   "raw": "DSC09890.ARW"
+  },
+  "xp2": {
+   "src": "assets/img/bkk/xp2.jpg",
+   "small": "assets/img/bkk/xp2-s.jpg",
+   "scene": "Legs walking past a fence",
+   "time": "golden-hour",
+   "raw": "DSC05754.ARW"
+  },
+  "acros100": {
+   "src": "assets/img/bkk/acros100.jpg",
+   "small": "assets/img/bkk/acros100-s.jpg",
+   "scene": "Shadow on station steps",
+   "time": "day",
+   "raw": "DSC05706.ARW"
+  },
+  "neopan1600": {
+   "src": "assets/img/bkk/neopan1600.jpg",
+   "small": "assets/img/bkk/neopan1600-s.jpg",
+   "scene": "Tower silhouette at night",
+   "time": "night",
+   "raw": "DSC09893.ARW"
+  },
+  "apx25": {
+   "src": "assets/img/bkk/apx25.jpg",
+   "small": "assets/img/bkk/apx25-s.jpg",
+   "scene": "Locomotive cab gauges",
+   "time": "day",
+   "raw": "DSC05701.ARW"
+  },
+  "apx100": {
+   "src": "assets/img/bkk/apx100.jpg",
+   "small": "assets/img/bkk/apx100-s.jpg",
+   "scene": "Cracked crosswalk",
+   "time": "day",
+   "raw": "DSC05707.ARW"
+  },
+  "retro80s": {
+   "src": "assets/img/bkk/retro80s.jpg",
+   "small": "assets/img/bkk/retro80s-s.jpg",
+   "scene": "Dark gap between buildings",
+   "time": "golden-hour",
+   "raw": "DSC05773.ARW"
+  },
+  "retro100": {
+   "src": "assets/img/bkk/retro100.jpg",
+   "small": "assets/img/bkk/retro100-s.jpg",
+   "scene": "Shutter and traffic cone",
+   "time": "golden-hour",
+   "raw": "DSC05755.ARW"
+  },
+  "ortho25": {
+   "src": "assets/img/bkk/ortho25.jpg",
+   "small": "assets/img/bkk/ortho25-s.jpg",
+   "scene": "Tree and crane silhouette",
+   "time": "day",
+   "raw": "DSC05729.ARW"
+  },
+  "ir400": {
+   "src": "assets/img/bkk/ir400.jpg",
+   "small": "assets/img/bkk/ir400-s.jpg",
+   "scene": "Tree against the sky",
+   "time": "day",
+   "raw": "DSC05727.ARW"
+  },
+  "cinestill800t": {
+   "src": "assets/img/bkk/cinestill800t.jpg",
+   "small": "assets/img/bkk/cinestill800t-s.jpg",
+   "scene": "Tuk-tuk row under Yaowarat neon",
+   "time": "night",
+   "raw": "DSC09926.ARW"
+  },
+  "cinestill400t": {
+   "src": "assets/img/bkk/cinestill400t.jpg",
+   "small": "assets/img/bkk/cinestill400t-s.jpg",
+   "scene": "Lit window and food stall at blue hour",
+   "time": "dusk",
+   "raw": "DSC09878.ARW"
+  },
+  "vision50d": {
+   "src": "assets/img/bkk/vision50d.jpg",
+   "small": "assets/img/bkk/vision50d-s.jpg",
+   "scene": "Hua Lamphong platform",
+   "time": "day",
+   "raw": "DSC05684.ARW"
+  },
+  "vision200t": {
+   "src": "assets/img/bkk/vision200t.jpg",
+   "small": "assets/img/bkk/vision200t-s.jpg",
+   "scene": "Neon boxes under a balcony, Song Wat",
+   "time": "night",
+   "raw": "DSC09837.ARW"
+  },
+  "vision250d": {
+   "src": "assets/img/bkk/vision250d.jpg",
+   "small": "assets/img/bkk/vision250d-s.jpg",
+   "scene": "Canal walkway",
+   "time": "day",
+   "raw": "DSC05726.ARW"
+  },
+  "vision500t": {
+   "src": "assets/img/bkk/vision500t.jpg",
+   "small": "assets/img/bkk/vision500t-s.jpg",
+   "scene": "Blue-lit tuk-tuk on a crossing",
+   "time": "night",
+   "raw": "DSC09910.ARW"
+  },
+  "verita200d": {
+   "src": "assets/img/bkk/verita200d.jpg",
+   "small": "assets/img/bkk/verita200d-s.jpg",
+   "scene": "Talat Noi street",
+   "time": "golden-hour",
+   "raw": "DSC05758.ARW"
+  }
+ },
+ "compare": {
+  "day": {
+   "raw": "DSC05762.ARW",
+   "scene": "Mural of a woman with a fan, Talat Noi",
+   "digital": "assets/img/compare/day/digital.jpg",
+   "films": {
+    "portra400": "assets/img/compare/day/portra400.jpg",
+    "ektar100": "assets/img/compare/day/ektar100.jpg",
+    "gold200": "assets/img/compare/day/gold200.jpg",
+    "superia400": "assets/img/compare/day/superia400.jpg",
+    "portra160": "assets/img/compare/day/portra160.jpg",
+    "portra800": "assets/img/compare/day/portra800.jpg",
+    "portra160nc": "assets/img/compare/day/portra160nc.jpg",
+    "portra160vc": "assets/img/compare/day/portra160vc.jpg",
+    "portra400nc": "assets/img/compare/day/portra400nc.jpg",
+    "portra400vc": "assets/img/compare/day/portra400vc.jpg",
+    "portra400uc": "assets/img/compare/day/portra400uc.jpg",
+    "elite200": "assets/img/compare/day/elite200.jpg",
+    "elite400": "assets/img/compare/day/elite400.jpg",
+    "pro160c": "assets/img/compare/day/pro160c.jpg",
+    "pro400h": "assets/img/compare/day/pro400h.jpg",
+    "pro800z": "assets/img/compare/day/pro800z.jpg",
+    "reala100": "assets/img/compare/day/reala100.jpg",
+    "superia100": "assets/img/compare/day/superia100.jpg",
+    "superia200": "assets/img/compare/day/superia200.jpg",
+    "superia800": "assets/img/compare/day/superia800.jpg",
+    "superia1600": "assets/img/compare/day/superia1600.jpg",
+    "xtra800": "assets/img/compare/day/xtra800.jpg",
+    "vista200": "assets/img/compare/day/vista200.jpg",
+    "ultra100": "assets/img/compare/day/ultra100.jpg",
+    "redscale100": "assets/img/compare/day/redscale100.jpg",
+    "portra800p1": "assets/img/compare/day/portra800p1.jpg",
+    "portra800p2": "assets/img/compare/day/portra800p2.jpg",
+    "ultramax400": "assets/img/compare/day/ultramax400.jpg",
+    "c200": "assets/img/compare/day/c200.jpg",
+    "xtra400": "assets/img/compare/day/xtra400.jpg",
+    "velvia50": "assets/img/compare/day/velvia50.jpg",
+    "velvia100": "assets/img/compare/day/velvia100.jpg",
+    "provia100f": "assets/img/compare/day/provia100f.jpg",
+    "provia400f": "assets/img/compare/day/provia400f.jpg",
+    "provia400x": "assets/img/compare/day/provia400x.jpg",
+    "astia100f": "assets/img/compare/day/astia100f.jpg",
+    "sensia100": "assets/img/compare/day/sensia100.jpg",
+    "kodachrome25": "assets/img/compare/day/kodachrome25.jpg",
+    "kodachrome64": "assets/img/compare/day/kodachrome64.jpg",
+    "kodachrome200": "assets/img/compare/day/kodachrome200.jpg",
+    "e100gx": "assets/img/compare/day/e100gx.jpg",
+    "e100vs": "assets/img/compare/day/e100vs.jpg",
+    "elitechrome200": "assets/img/compare/day/elitechrome200.jpg",
+    "elitechrome400": "assets/img/compare/day/elitechrome400.jpg",
+    "extracolor100": "assets/img/compare/day/extracolor100.jpg",
+    "precisa100": "assets/img/compare/day/precisa100.jpg",
+    "elite100xpro": "assets/img/compare/day/elite100xpro.jpg",
+    "superia200xpro": "assets/img/compare/day/superia200xpro.jpg",
+    "xproslide200": "assets/img/compare/day/xproslide200.jpg",
+    "e100": "assets/img/compare/day/e100.jpg",
+    "hp5": "assets/img/compare/day/hp5.jpg",
+    "trix400": "assets/img/compare/day/trix400.jpg",
+    "tmax100": "assets/img/compare/day/tmax100.jpg",
+    "tmax400": "assets/img/compare/day/tmax400.jpg",
+    "tmax3200": "assets/img/compare/day/tmax3200.jpg",
+    "bw400cn": "assets/img/compare/day/bw400cn.jpg",
+    "hie": "assets/img/compare/day/hie.jpg",
+    "delta100": "assets/img/compare/day/delta100.jpg",
+    "delta400": "assets/img/compare/day/delta400.jpg",
+    "delta3200": "assets/img/compare/day/delta3200.jpg",
+    "fp4": "assets/img/compare/day/fp4.jpg",
+    "panf50": "assets/img/compare/day/panf50.jpg",
+    "hps800": "assets/img/compare/day/hps800.jpg",
+    "xp2": "assets/img/compare/day/xp2.jpg",
+    "acros100": "assets/img/compare/day/acros100.jpg",
+    "neopan1600": "assets/img/compare/day/neopan1600.jpg",
+    "apx25": "assets/img/compare/day/apx25.jpg",
+    "apx100": "assets/img/compare/day/apx100.jpg",
+    "retro80s": "assets/img/compare/day/retro80s.jpg",
+    "retro100": "assets/img/compare/day/retro100.jpg",
+    "ortho25": "assets/img/compare/day/ortho25.jpg",
+    "ir400": "assets/img/compare/day/ir400.jpg",
+    "cinestill800t": "assets/img/compare/day/cinestill800t.jpg",
+    "cinestill400t": "assets/img/compare/day/cinestill400t.jpg",
+    "vision50d": "assets/img/compare/day/vision50d.jpg",
+    "vision200t": "assets/img/compare/day/vision200t.jpg",
+    "vision250d": "assets/img/compare/day/vision250d.jpg",
+    "vision500t": "assets/img/compare/day/vision500t.jpg",
+    "verita200d": "assets/img/compare/day/verita200d.jpg"
+   }
+  },
+  "night": {
+   "raw": "DSC09923.ARW",
+   "scene": "Yaowarat neon signs at night",
+   "digital": "assets/img/compare/night/digital.jpg",
+   "films": {
+    "portra400": "assets/img/compare/night/portra400.jpg",
+    "ektar100": "assets/img/compare/night/ektar100.jpg",
+    "gold200": "assets/img/compare/night/gold200.jpg",
+    "superia400": "assets/img/compare/night/superia400.jpg",
+    "portra160": "assets/img/compare/night/portra160.jpg",
+    "portra800": "assets/img/compare/night/portra800.jpg",
+    "portra160nc": "assets/img/compare/night/portra160nc.jpg",
+    "portra160vc": "assets/img/compare/night/portra160vc.jpg",
+    "portra400nc": "assets/img/compare/night/portra400nc.jpg",
+    "portra400vc": "assets/img/compare/night/portra400vc.jpg",
+    "portra400uc": "assets/img/compare/night/portra400uc.jpg",
+    "elite200": "assets/img/compare/night/elite200.jpg",
+    "elite400": "assets/img/compare/night/elite400.jpg",
+    "pro160c": "assets/img/compare/night/pro160c.jpg",
+    "pro400h": "assets/img/compare/night/pro400h.jpg",
+    "pro800z": "assets/img/compare/night/pro800z.jpg",
+    "reala100": "assets/img/compare/night/reala100.jpg",
+    "superia100": "assets/img/compare/night/superia100.jpg",
+    "superia200": "assets/img/compare/night/superia200.jpg",
+    "superia800": "assets/img/compare/night/superia800.jpg",
+    "superia1600": "assets/img/compare/night/superia1600.jpg",
+    "xtra800": "assets/img/compare/night/xtra800.jpg",
+    "vista200": "assets/img/compare/night/vista200.jpg",
+    "ultra100": "assets/img/compare/night/ultra100.jpg",
+    "redscale100": "assets/img/compare/night/redscale100.jpg",
+    "portra800p1": "assets/img/compare/night/portra800p1.jpg",
+    "portra800p2": "assets/img/compare/night/portra800p2.jpg",
+    "ultramax400": "assets/img/compare/night/ultramax400.jpg",
+    "c200": "assets/img/compare/night/c200.jpg",
+    "xtra400": "assets/img/compare/night/xtra400.jpg",
+    "velvia50": "assets/img/compare/night/velvia50.jpg",
+    "velvia100": "assets/img/compare/night/velvia100.jpg",
+    "provia100f": "assets/img/compare/night/provia100f.jpg",
+    "provia400f": "assets/img/compare/night/provia400f.jpg",
+    "provia400x": "assets/img/compare/night/provia400x.jpg",
+    "astia100f": "assets/img/compare/night/astia100f.jpg",
+    "sensia100": "assets/img/compare/night/sensia100.jpg",
+    "kodachrome25": "assets/img/compare/night/kodachrome25.jpg",
+    "kodachrome64": "assets/img/compare/night/kodachrome64.jpg",
+    "kodachrome200": "assets/img/compare/night/kodachrome200.jpg",
+    "e100gx": "assets/img/compare/night/e100gx.jpg",
+    "e100vs": "assets/img/compare/night/e100vs.jpg",
+    "elitechrome200": "assets/img/compare/night/elitechrome200.jpg",
+    "elitechrome400": "assets/img/compare/night/elitechrome400.jpg",
+    "extracolor100": "assets/img/compare/night/extracolor100.jpg",
+    "precisa100": "assets/img/compare/night/precisa100.jpg",
+    "elite100xpro": "assets/img/compare/night/elite100xpro.jpg",
+    "superia200xpro": "assets/img/compare/night/superia200xpro.jpg",
+    "xproslide200": "assets/img/compare/night/xproslide200.jpg",
+    "e100": "assets/img/compare/night/e100.jpg",
+    "hp5": "assets/img/compare/night/hp5.jpg",
+    "trix400": "assets/img/compare/night/trix400.jpg",
+    "tmax100": "assets/img/compare/night/tmax100.jpg",
+    "tmax400": "assets/img/compare/night/tmax400.jpg",
+    "tmax3200": "assets/img/compare/night/tmax3200.jpg",
+    "bw400cn": "assets/img/compare/night/bw400cn.jpg",
+    "hie": "assets/img/compare/night/hie.jpg",
+    "delta100": "assets/img/compare/night/delta100.jpg",
+    "delta400": "assets/img/compare/night/delta400.jpg",
+    "delta3200": "assets/img/compare/night/delta3200.jpg",
+    "fp4": "assets/img/compare/night/fp4.jpg",
+    "panf50": "assets/img/compare/night/panf50.jpg",
+    "hps800": "assets/img/compare/night/hps800.jpg",
+    "xp2": "assets/img/compare/night/xp2.jpg",
+    "acros100": "assets/img/compare/night/acros100.jpg",
+    "neopan1600": "assets/img/compare/night/neopan1600.jpg",
+    "apx25": "assets/img/compare/night/apx25.jpg",
+    "apx100": "assets/img/compare/night/apx100.jpg",
+    "retro80s": "assets/img/compare/night/retro80s.jpg",
+    "retro100": "assets/img/compare/night/retro100.jpg",
+    "ortho25": "assets/img/compare/night/ortho25.jpg",
+    "ir400": "assets/img/compare/night/ir400.jpg",
+    "cinestill800t": "assets/img/compare/night/cinestill800t.jpg",
+    "cinestill400t": "assets/img/compare/night/cinestill400t.jpg",
+    "vision50d": "assets/img/compare/night/vision50d.jpg",
+    "vision200t": "assets/img/compare/night/vision200t.jpg",
+    "vision250d": "assets/img/compare/night/vision250d.jpg",
+    "vision500t": "assets/img/compare/night/vision500t.jpg",
+    "verita200d": "assets/img/compare/night/verita200d.jpg"
+   }
+  }
+ },
+ "powershot": {
+  "raw": "DSC05771.ARW",
+  "scene": "Plant pots with marigolds",
+  "films": {
+   "portra400": "assets/img/pshot/portra400.jpg",
+   "gold200": "assets/img/pshot/gold200.jpg",
+   "ektar100": "assets/img/pshot/ektar100.jpg",
+   "superia400": "assets/img/pshot/superia400.jpg",
+   "hp5": "assets/img/pshot/hp5.jpg",
+   "trix400": "assets/img/pshot/trix400.jpg",
+   "cinestill800t": "assets/img/pshot/cinestill800t.jpg",
+   "velvia50": "assets/img/pshot/velvia50.jpg"
+  }
+ }
+}

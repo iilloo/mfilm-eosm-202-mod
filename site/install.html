@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="th" data-lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install on Canon EOS, PowerShot or Sony · M-Film</title>
+<meta name="description" content="Install M-Film step by step: Canon EOS with Magic Lantern, Canon PowerShot with CHDK, and the Sony a5000, a5100, a6000, a6300 and a6500 with a one-click installer.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="M-Film">
+<meta property="og:title" content="Install on Canon EOS, PowerShot or Sony · M-Film">
+<meta property="og:description" content="Install M-Film step by step: Canon EOS with Magic Lantern, Canon PowerShot with CHDK, and the Sony a5000, a5100, a6000, a6300 and a6500 with a one-click installer.">
+<meta property="og:image" content="https://mfilm.app/assets/img/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@mfilm_official">
+<link rel="icon" href="assets/img/mfilm.png">
+<link rel="stylesheet" href="assets/css/v2.css?v=28">
+<link rel="stylesheet" href="assets/css/eos-guide.css?v=28">
+</head>
+<body data-page="install">
+<!-- icons for the Canon EOS guide (#eos-guide) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2.8l1.4-2h6.6l1.4 2h2.8A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-card" viewBox="0 0 24 24"><path d="M7 3h7.5L19 7.5V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M9.5 3v4M12.5 3v4M15.5 4.5V7"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4.5" y="5" width="15" height="10.5" rx="1"/><path d="M2.5 19h19"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.5 4.5a4 4 0 0 0-4.9 5.2L4 15.3a1.8 1.8 0 0 0 2.6 2.6l5.6-5.6a4 4 0 0 0 5.2-4.9l-2.5 2.5-2.3-.6-.6-2.3z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/></symbol>
+</svg>
+<main>
+  <header class="page-head wrap">
+    <div class="kicker"><span class="label"><span class="en">Install</span><span class="th">ติดตั้ง</span></span></div>
+    <h1><span class="en">Which camera are you installing on?</span><span class="th">จะติดตั้งลงกล้องแบบไหน</span></h1>
+    <p class="lede"><span class="en">Three families, three different systems underneath. Pick yours and you get only its steps.</span>
+      <span class="th">3 ตระกูล ใช้ระบบเบื้องหลังต่างกัน เลือกของคุณ แล้วจะเห็นเฉพาะขั้นตอนของตระกูลนั้น</span></p>
+  </header>
+
+  <section class="wrap">
+    <div class="pick3" id="pick3"></div>
+    <p class="faint small" style="margin-top:14px"><span class="en">Not sure which one you have?</span><span class="th">ไม่แน่ใจว่ากล้องเป็นแบบไหน?</span> <a class="link" href="cameras.html"><span class="en">Find your camera →</span><span class="th">หารุ่นของคุณ →</span></a></p>
+  </section>
+
+  <section class="wrap" id="wizard" style="margin-top:48px;scroll-margin-top:80px"></section>
+
+  <!-- Canon EOS: the step-by-step guide from the old install page, with Install onto the card (Easy Install).
+       app.js shows it for the Canon EOS family; assets/eos/install.js runs it. -->
+  <section class="wrap ig-eos" id="eos-guide" hidden>
+  <section class="ig-head">
+    <h2 data-i18n="ig.t">Put M-Film on your camera</h2>
+    <p class="lede" data-i18n="ig.d">Step by step, no experience needed. About 15 minutes. Nothing in the camera changes for good: take the card out and it is Canon's camera again.</p>
+    <label class="picker">
+      <span class="picker-label" data-i18n="ig.which">Your camera</span>
+      <span class="select"><select id="ig-camera" aria-label="Your camera"></select></span>
+    </label>
+    <p class="ig-status" id="ig-status"></p>
+  </section>
+
+  <section class="ig-need">
+    <h2 data-i18n="ig.need.t">What you need</h2>
+    <ul class="need">
+      <li><svg class="i"><use href="#i-camera"/></svg><span data-i18n="ig.need.1">Your camera, with a <b>fully charged battery</b></span></li>
+      <li><svg class="i"><use href="#i-card"/></svg><span data-i18n="ig.need.2">An SD card (a CF card on the 5D Mark II and 50D), <b>32 GB or smaller</b> is best</span></li>
+      <li><svg class="i"><use href="#i-laptop"/></svg><span data-i18n="ig.need.3">A computer with a card reader (Windows or Mac)</span></li>
+      <li><svg class="i"><use href="#i-clock"/></svg><span data-i18n="ig.need.4">About 15 minutes, not in the middle of a shoot</span></li>
+    </ul>
+  </section>
+
+  <!-- shown by assets/eos/install.js, which turns the steps into a form: one at a time, Next and Back -->
+  <div class="ig-progress" id="ig-progress" hidden>
+    <span class="ig-count" id="ig-count"></span>
+    <div class="ig-dots" id="ig-dots"></div>
+    <div class="ig-nav-top">
+      <button class="btn ghost small" type="button" id="ig-back" data-go="back" data-i18n="ig.back">← Back</button>
+      <button class="btn small" type="button" id="ig-next" data-go="next">Next →</button>
+    </div>
+  </div>
+
+  <ol class="ig-steps">
+    <li id="s1">
+      <h3 data-i18n="ig.1.t">Check the camera's Canon firmware</h3>
+      <p data-i18n="ig.1.d">M-Film is made for one exact version of Canon's software. Turn the camera on and look:</p>
+      <div class="path"><span>MENU</span><i>→</i><span class="has-i"><svg class="i" aria-hidden="true"><use href="#i-wrench"/></svg><span data-i18n="ig.1.p1">the last settings tab</span></span><i>→</i><span>Firmware ver.</span></div>
+      <div class="need-fw"><span data-i18n="ig.1.must">It must say</span> <b id="ig-fw">2.0.2</b></div>
+      <!-- data-setup: the cameras a part of the guide is for (assets/eos/install.js, setupOf) -->
+      <p class="tip" data-setup="fir usb" data-i18n="ig.1.tip">Different? Update the camera to exactly that version first, from Canon's support site for your camera. A newer or older one won't work.</p>
+      <p class="tip" data-setup="m2" hidden data-i18n="ig.1m.tip">Canon's newest firmware for the M2 is 1.0.4, and M-Film needs 1.0.3: stay on 1.0.3, don't update to 1.0.4.</p>
+    </li>
+
+    <li id="s2">
+      <h3 data-i18n="ig.2.t">Set the camera to shoot RAW</h3>
+      <p data-i18n="ig.2.d">The films are made from the RAW file, so set this now, in Canon's menu, while it is still the normal camera:</p>
+      <div class="path"><span>MENU</span><i>→</i><span>Image quality</span><i>→</i><span>RAW</span></div>
+      <div class="path"><span>MENU</span><i>→</i><span>Image review</span><i>→</i><span>Off</span></div>
+      <p class="tip" data-i18n="ig.2.tip">RAW+JPEG works too. A photo shot as JPEG only can't be developed.</p>
+    </li>
+
+    <li id="s3">
+      <h3 data-i18n="ig.3.t">Download the file for your camera</h3>
+      <p data-i18n="ig.3.d">One zip file, about 18 MB. Free, straight from the release on GitHub.</p>
+      <a class="btn" id="ig-dl" href="faq.html#download" data-dl="eos"><span data-i18n="ig.3.btn">Download</span> <code id="ig-zip">mfilm-eosm-202-&lt;version&gt;.zip</code></a>
+      <p class="tip" id="ig-easy-skip" hidden data-i18n="ig.3.easy">You can skip this step in this browser: step 5 downloads M-Film and puts it on the card.</p>
+    </li>
+
+    <li id="s4">
+      <h3 data-setup="fir usb" data-i18n="ig.4.t">Format the card in the camera</h3>
+      <h3 data-setup="m2" hidden data-i18n="ig.4m.t">Delete the old files, without formatting the card</h3>
+      <div data-setup="fir usb">
+      <p data-i18n="ig.4.d">Copy any photos you want to keep off the card first: formatting erases everything. Then, in the camera:</p>
+      <div class="path"><span>MENU</span><i>→</i><span>Format card</span><i>→</i><span>OK</span></div>
+      <p class="tip" data-i18n="ig.4.tip">Format it in the camera, not on the computer.</p>
+      </div>
+      <div data-setup="m2" hidden>
+      <p data-i18n="ig.4m.d">Use the card your M2 already starts Magic Lantern from. Put it in the computer and copy everything off it, to keep it. Then delete autoexec.bin and the ML folder from the card.</p>
+      <p class="tip" data-i18n="ig.4m.tip">Don't format the card: it has to keep its boot flags.</p>
+      </div>
+      <p class="tip" data-i18n="ig.4.door">To take the card out: camera off, open the card door, then wait for the card light to blink and go out (or 5 seconds, even if it doesn't blink). Taken out sooner, the camera can hang: take the battery out and put it back.</p>
+    </li>
+
+    <li id="s5">
+      <h3 data-i18n="ig.5.t">Copy the files onto the card</h3>
+      <!-- Chrome, Edge and Opera on a computer: the page writes the zip onto the card (assets/eos/easyinstall.js,
+           docs/easy-install.md). Everywhere else, and for the EOS M2, this stays hidden and the steps below
+           are the way. -->
+      <div class="ig-easy" id="ig-easy" hidden>
+        <b class="ig-easy-t" data-i18n="ig.e.t">Install onto the card from this page</b>
+        <p data-i18n="ig.e.d">This browser can download M-Film and copy it onto the card for you. Put the card in the computer, choose it, and press Install.</p>
+        <div class="ig-easy-row">
+          <button class="btn ghost" type="button" id="ig-e-pick" data-i18n="ig.e.pick">Choose the card…</button>
+          <button class="btn" type="button" id="ig-e-go" disabled data-i18n="ig.e.go">Install onto the card</button>
+        </div>
+        <div class="ig-meter" id="ig-e-bar" hidden><i></i></div>
+        <p class="ig-e-msg" id="ig-e-msg" role="status" aria-live="polite"></p>
+      </div>
+      <p class="ig-e-or" id="ig-e-or" hidden data-i18n="ig.e.or">Or copy the files by hand:</p>
+      <p data-i18n="ig.5.d">Put the card in the computer. Unzip the file you downloaded (Windows: right-click → Extract All; Mac: double-click it). That makes a folder: open it, select everything inside, and copy it onto the card.</p>
+      <div class="trees">
+        <div class="tree ok">
+          <svg class="i" aria-hidden="true"><use href="#i-check"/></svg><b data-i18n="ig.5.ok">Right: on the card itself</b>
+          <code>ML/<br>autoexec.bin<br><span data-setup="fir">ML-SETUP.FIR<br></span>M-FILM-README.txt</code>
+        </div>
+        <div class="tree bad">
+          <svg class="i" aria-hidden="true"><use href="#i-x"/></svg><b data-i18n="ig.5.bad">Wrong: inside a folder</b>
+          <code>mfilm-…/<br><span class="in">ML/</span><br><span class="in">autoexec.bin</span><span data-setup="fir"><br><span class="in">ML-SETUP.FIR</span></span></code>
+        </div>
+      </div>
+      <p class="tip" data-i18n="ig.5.tip">Then eject the card (Windows: the USB icon → Eject; Mac: drag it to the bin) before you take it out.</p>
+      <p class="tip mac" data-i18n="ig.5.mac">On a Mac: Mac's hidden "._" files can stop the camera. In Terminal, run dot_clean -m /Volumes/EOS_DIGITAL (your card's name), then eject.</p>
+    </li>
+
+    <li id="s6">
+      <h3 data-setup="fir usb" data-i18n="ig.6.t">Run the installer, once</h3>
+      <h3 data-setup="m2" hidden data-i18n="ig.6m.t">Put the card in: there's no installer to run</h3>
+      <div data-setup="fir">
+      <p data-i18n="ig.6.d">Camera off, card in, camera on. Then:</p>
+      <div class="path"><span>MENU</span><i>→</i><span>Firmware ver.</span><i>→</i><span>SET</span><i>→</i><span>OK</span></div>
+      <p data-i18n="ig.6.d2">Magic Lantern's installer appears and says when it's done (a few seconds). Switch the camera off.</p>
+      </div>
+      <div data-setup="usb" hidden>
+      <p data-i18n="ig.6u.d">This camera has no installer on the card: it is done from a computer, with the free program mlinstall, over USB: it is in the zip, in the folder mlinstall-for-your-computer (that folder doesn't go on the card). It takes two clicks: Enable Boot Disk with the camera connected, then Write card boot flags with the card in the reader.</p>
+      <a class="btn ghost" href="https://github.com/HNGSeries/mfilm-canon-film-simulation/blob/main/TESTING.md#canon-eos-1300d" data-i18n="ig.6u.btn">The steps, with mlinstall →</a>
+      </div>
+      <div data-setup="m2" hidden>
+      <p data-i18n="ig.6m.d">Camera off, card in. The M2's zip has no installer (ML-SETUP.FIR), so for now it's for M2s that already start Magic Lantern from a card.</p>
+      <p data-i18n="ig.6m.d2">If your M2 has never run Magic Lantern, mlinstall may set it up as on the 1300D, but no one has tried it on an M2 yet. If you try, tell us what happened.</p>
+      <a class="btn ghost" href="https://github.com/HNGSeries/mfilm-canon-film-simulation/blob/main/TESTING.md#canon-eos-m2" data-i18n="ig.6m.btn">The M2's steps, in TESTING.md →</a>
+      </div>
+      <p class="tip" data-setup="fir usb" data-i18n="ig.6.tip">This doesn't replace Canon's firmware: it only tells the camera to start Magic Lantern from the card. You only do it once.</p>
+    </li>
+
+    <li id="s7">
+      <h3 data-i18n="ig.7.t">Switch on: the film shelf appears</h3>
+      <p data-i18n="ig.7.d">Turn the camera on. After a moment you'll see M-Film's shelf of films. Pick one and press SET: the roll is loaded. Now shoot.</p>
+      <p class="tip" id="ig-av" hidden data-i18n="ig.7.av">This camera has no trash button: a short press of Av opens M-Film's home.</p>
+      <p class="tip" data-i18n="ig.7.tip">The delete (trash) button opens M-Film's home; PLAY shows the developed prints. Canon's own menu is in M-Film: Home → Settings (INFO on Home goes straight there) → Canon menu.</p>
+      <a class="btn ghost" href="try.html?cam=eos" data-i18n="ig.7.try">Practise on the camera in your browser first →</a>
+    </li>
+  </ol>
+
+
+  <section class="ig-help faq">
+    <h2 data-i18n="ig.h.t">If something goes wrong</h2>
+    <details><summary data-i18n="ig.h.1.q">"Memory card containing firmware is required to update"</summary>
+      <p data-setup="fir usb" data-i18n="ig.h.1.a">The camera didn't find the installer it accepts. Either the camera's firmware isn't exactly the version above (step 1), or the files are inside a folder instead of on the card itself (step 5). On a Mac, also run dot_clean (step 5).</p>
+      <p data-setup="m2" hidden data-i18n="ig.h.1m.a">The M2's zip has no installer (ML-SETUP.FIR), so there is nothing to run from Firmware ver.: see step 6.</p></details>
+    <details data-setup="fir usb"><summary data-i18n="ig.h.2.q">"ML directory not found" / "Please copy all ML files"</summary>
+      <p data-i18n="ig.h.2.a">The ML folder isn't next to autoexec.bin at the top of the card. Copy what is inside the unzipped folder, the ML folder included. Format in the camera first; with a card bigger than 32 GB, try a 32 GB one.</p></details>
+    <details><summary data-i18n="ig.h.3.q">The camera won't start, or the screen stays black</summary>
+      <p data-i18n="ig.h.3.a">Take the battery out, then the card. Put the battery back: the camera starts normally, as Canon's camera. Nothing is broken. Tell us which camera and firmware, so we can fix it.</p></details>
+    <details><summary data-i18n="ig.h.4.q">Magic Lantern's own menu shows instead of the film shelf</summary>
+      <p data-i18n="ig.h.4.a">On some cameras M-Film loads as a module after the camera starts, and it didn't load. The Modules tab says why on its line: tell us what it says.</p></details>
+    <details><summary data-i18n="ig.h.5.q">How do I take it off?</summary>
+      <p data-setup="fir" data-i18n="ig.h.5.a">Format the card in the camera. To stop the camera looking for Magic Lantern at all, run Firmware ver. → update again with the card in, and choose to remove the boot flag.</p>
+      <p data-setup="usb" hidden data-i18n="ig.h.5u.a">Format the card in the camera. To stop the camera looking for Magic Lantern at all, connect it to mlinstall and choose Disable Boot Disk.</p>
+      <p data-setup="m2" hidden data-i18n="ig.h.5m.a">Delete autoexec.bin and the ML folder from the card, then copy back what was on it before M-Film, which you kept in step 4. Don't format the card: it has to keep its boot flags, and M-Film's zip has no ML-SETUP.FIR to put them back, or to remove the camera's boot flag. No one has tried mlinstall on an M2 yet.</p></details>
+    <p class="muted" data-i18n="ig.h.more">Still stuck? <a class="link" href="https://github.com/HNGSeries/mfilm-canon-film-simulation/issues/new/choose">Ask on GitHub</a>, with your camera and its firmware.</p>
+  </section>
+  </section>
+
+  <nav class="next wrap"><a href="darkrooms.html"><span><span class="label"><span class="en">After the first roll</span><span class="th">ถ่ายม้วนแรกเสร็จแล้ว</span></span><b><span class="en">Develop it with Darkrooms</span><span class="th">ล้างด้วย Darkrooms</span></b></span><span class="arrow">→</span></a></nav>
+</main>
+<script src="assets/js/config.js?v=28"></script>
+<script src="assets/js/data.js?v=28"></script>
+<script src="assets/js/app.js?v=28"></script>
+<script type="module" src="assets/eos/install.js?v=28"></script>
+</body>
+</html>

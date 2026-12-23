@@ -1,0 +1,23 @@
+{
+ "rolls": {
+  "src": "assets/img/darkrooms/rolls-034.webp",
+  "w": 1600,
+  "h": 1000,
+  "alt": "Darkrooms 0.3.4: the rolls on the shelf",
+  "version": "0.3.4"
+ },
+ "picker": {
+  "src": "assets/img/darkrooms/picker-034.webp",
+  "w": 1600,
+  "h": 1000,
+  "alt": "Darkrooms 0.3.4: choosing the film for a roll",
+  "version": "0.3.4"
+ },
+ "cans": {
+  "src": "assets/img/darkrooms/cans-034.webp",
+  "w": 1600,
+  "h": 833,
+  "alt": "Darkrooms 0.3.4: the film cans",
+  "version": "0.3.4"
+ }
+}

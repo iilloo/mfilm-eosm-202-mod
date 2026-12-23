@@ -1,0 +1,255 @@
+/* The Canon EOS simulator on the M-Film website (Home teaser, Try).
+   Ported from HNGSeries/mfilm-canon-film-simulation v0.2.7, site/css/site.css (the camera section),
+   with .cam renamed .simcam so it cannot clash with the page's own classes.
+   Positions are in % of the body (assets/sim/bodies.js sets them). */
+
+.sim-frame { position: relative; margin: 0 auto; width: min(760px, 100%, calc((100vh - 240px) * var(--arn, 1.5))); }
+.sim-frame.swap { animation: swapin .6s var(--ease-out); }
+
+.simcam {
+  position: relative;
+  aspect-ratio: 1100 / 740;
+  width: 100%;
+  margin: 0 auto;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  filter: drop-shadow(0 30px 40px rgba(0, 0, 0, .55));
+}
+.simcam .body { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+.simcam .screen { position: absolute; overflow: hidden; background: #000; border-radius: 2px; }
+.simcam .screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: auto; object-fit: contain; }
+.simcam .blackout { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+.simcam .blackout.on { animation: sim-blackout .18s ease-out; }
+@keyframes sim-blackout { 0% { opacity: 1; } 60% { opacity: 1; } 100% { opacity: 0; } }
+.simcam .loading {
+  position: absolute; inset: 0; display: grid; place-items: center; padding: 8%; text-align: center;
+  color: var(--muted); font-size: 14px; background: #050505; transition: opacity .4s;
+}
+.simcam .loading.gone { opacity: 0; pointer-events: none; }
+
+.simcam .ctl {
+  --x: 50; --y: 50; --d: 5;
+  position: absolute;
+  left: calc(var(--x) * 1%); top: calc(var(--y) * 1%);
+  width: calc(var(--d) * 1%); aspect-ratio: 1;
+  translate: -50% -50%;
+  border: 0; padding: 0; cursor: pointer;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #4a4744, #2b2927 60%, #1b1a19);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, .18), 0 1px 2px rgba(0, 0, 0, .6);
+  color: #d8d2ca; font: 700 clamp(6px, 1.05vw, 11px) Barlow, sans-serif; letter-spacing: .04em;
+  transition: filter .08s, transform .08s;
+}
+.simcam .ctl:hover { filter: brightness(1.25); }
+.simcam .ctl.down, .simcam .ctl:active { transform: scale(.94); filter: brightness(.85); }
+.simcam .ctl:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+.simcam .ctl.play  { color: #9fd29a; font-size: clamp(7px, 1.3vw, 14px); }
+.simcam .ctl.menu, .simcam .ctl.info { font-size: clamp(5px, .85vw, 10px); }
+.simcam .ctl.home  { font-size: clamp(7px, 1.2vw, 13px); }
+.simcam .ctl.q     { font: 700 clamp(7px, 1.25vw, 15px) Georgia, 'Times New Roman', serif; }
+.simcam .ctl.pill  { aspect-ratio: 2.1; border-radius: 999px; }
+.simcam .ctl.deco  { cursor: default; font-size: clamp(5px, .7vw, 9px); color: #a8a29a; }
+.simcam .ctl.deco:active { transform: none; filter: none; }
+.simcam .ctl.rec   { cursor: default; }
+.simcam .ctl.lv { font-size: 0; }
+.simcam .ctl.lv::after { content: ""; position: absolute; inset: 34%; border-radius: 50%; background: var(--red); opacity: .55; }
+.simcam.lv-on .ctl.lv::after { opacity: 1; }
+.simcam .ctl.rec::after { content: ""; position: absolute; inset: 32%; border-radius: 50%; background: var(--red); }
+
+/* top plate: the shutter button's chrome cap is drawn by the button */
+.simcam .ctl.shutter { aspect-ratio: 2.4; border-radius: 10px 10px 4px 4px; background: transparent; box-shadow: none; }
+.simcam .ctl.shutter span {
+  position: absolute; inset: 18% 8% 10%; border-radius: 9px 9px 3px 3px;
+  background: linear-gradient(#b9b4ad, #6e6a65); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5);
+  transition: transform .06s;
+}
+.simcam .ctl.shutter.half span { transform: translateY(12%); }
+.simcam .ctl.shutter.down span { transform: translateY(26%); }
+.simcam .ctl.shutter::before {
+  content: "SHUTTER"; position: absolute; left: 50%; bottom: 120%; translate: -50% 0;
+  font-size: clamp(7px, .9vw, 10px); color: var(--amber); letter-spacing: .14em; white-space: nowrap;
+  animation: sim-nudge 2.4s ease-in-out infinite;
+}
+.simcam.shot-once .ctl.shutter::before { display: none; }
+@keyframes sim-nudge { 0%, 100% { opacity: .9; } 50% { opacity: .35; } }
+.simcam .ctl.power { aspect-ratio: 2.6; border-radius: 6px; background: linear-gradient(#8a8580, #4f4c48); }
+
+/* the Quick Control Dial: turn it (drag, wheel), press its edges, SET */
+.simcam .dial { position: absolute; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; touch-action: none; }
+.simcam .dial-ring {
+  position: absolute; inset: 0; border-radius: 50%;
+  background: repeating-conic-gradient(from var(--turn, 0deg), #3b3936 0 3deg, #262422 3deg 6deg), #2a2826;
+  -webkit-mask: radial-gradient(circle, transparent 57%, #000 58%);
+          mask: radial-gradient(circle, transparent 57%, #000 58%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08);
+  cursor: grab;
+}
+.simcam .dial.turning .dial-ring { cursor: grabbing; }
+.simcam .ctl.dpad { --d: 22; aspect-ratio: 1; background: transparent; box-shadow: none; border-radius: 30%; }
+.simcam .ctl.dpad::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 22%; aspect-ratio: 1;
+  translate: -50% -50%; border-radius: 50%; background: #8d877f; opacity: .7;
+}
+.simcam .ctl.dpad.up    { --x: 50; --y: 10; }
+.simcam .ctl.dpad.down  { --x: 50; --y: 90; }
+.simcam .ctl.dpad.left  { --x: 10; --y: 50; }
+.simcam .ctl.dpad.right { --x: 90; --y: 50; }
+.simcam .ctl.dpad:hover::after { background: var(--amber); opacity: 1; }
+.simcam .ctl.set { --x: 50; --y: 50; --d: 38; font-size: clamp(6px, 1vw, 12px); }
+
+/* touch: bigger targets */
+@media (pointer: coarse) {
+  .simcam .ctl:not(.shutter)::before { content: ""; position: absolute; inset: -35%; }
+}
+
+/* Rebels: cross keys round SET, no dial to turn */
+.simcam .dial.cross::before {
+  content: ""; position: absolute; inset: 4%; border-radius: 50%;
+  background: radial-gradient(circle at 50% 30%, #3a3836, #232120 70%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, .14), 0 1px 3px rgba(0, 0, 0, .6);
+}
+.simcam .dial.cross .ctl.dpad::after { width: 0; height: 0; aspect-ratio: auto; border-radius: 0; background: none; opacity: .8; border: 5px solid transparent; }
+.simcam .dial.cross .ctl.dpad.up::after { border-bottom: 7px solid #b9b3aa; translate: -50% -80%; }
+.simcam .dial.cross .ctl.dpad.down::after { border-top: 7px solid #b9b3aa; translate: -50% -20%; }
+.simcam .dial.cross .ctl.dpad.left::after { border-right: 7px solid #b9b3aa; translate: -80% -50%; }
+.simcam .dial.cross .ctl.dpad.right::after { border-left: 7px solid #b9b3aa; translate: -20% -50%; }
+.simcam .dial.cross .ctl.dpad:hover::after { background: none; }
+.simcam .dial.cross .ctl.set { --d: 44; }
+
+/* the multi-controller of the 5D Mark II and III and the 50D */
+.simcam .dial.stick::before {
+  content: ""; position: absolute; inset: 18%; border-radius: 50%;
+  background: repeating-radial-gradient(circle, #4a4744 0 2px, #2a2826 2px 4px);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, .7), inset 0 1px 1px rgba(255, 255, 255, .2);
+}
+.simcam .dial.stick .ctl.dpad { --d: 34; }
+.simcam .dial.stick .ctl.dpad::after { width: 14%; opacity: .5; }
+.simcam .dial.stick .ctl.set { --d: 40; background: transparent; box-shadow: none; }
+
+/* the main dial on top, by the shutter button: either half turns it a click */
+.simcam .topdial {
+  position: absolute; aspect-ratio: 3.4; translate: -50% -50%; display: flex; border-radius: 8px; overflow: hidden;
+  background: repeating-linear-gradient(90deg, #4c4946 0 3px, #2a2826 3px 7px);
+  box-shadow: inset 0 2px 2px rgba(255, 255, 255, .15), 0 2px 3px rgba(0, 0, 0, .6);
+}
+.simcam .topdial .ctl { position: static; translate: none; flex: 1; width: auto; height: 100%; aspect-ratio: auto; border-radius: 0; background: transparent; box-shadow: none; }
+.simcam .topdial .ctl:hover { background: rgba(236, 168, 52, .18); }
+
+/* a DSLR's screen: black, the top plate or the film OS on it, LiveView only with LV on */
+.simcam.dslr:not(.lv-on) .screen canvas.lv { visibility: hidden; }
+.simcam .screen.flip-2 { transform: rotate(180deg); }
+.simcam .screen.flip-3 { transform: scaleX(-1); }
+
+/* a photo of the camera's back: the buttons are the photo's own, the page's sit over them
+   unseen, and light up as they are pointed at or pressed */
+.simcam.photo .ctl:not(.shutter):not(.dpad):not(.set),
+.simcam.photo .dial.ring .ctl.set, .simcam.photo .dial.cross .ctl.set, .simcam.photo .dial.stick .ctl.set {
+  background: transparent; box-shadow: none; color: transparent;
+}
+.simcam.photo .ctl:not(.shutter):not(.dpad):not(.set):hover, .simcam.photo .ctl:not(.shutter):not(.dpad):not(.set):focus-visible,
+.simcam.photo .dial .ctl.set.set:hover, .simcam.photo .dial .ctl.set.set:focus-visible {
+  filter: none; box-shadow: 0 0 0 2px rgba(236, 168, 52, .8);
+}
+.simcam.photo .ctl:not(.shutter):not(.dpad):not(.set):active, .simcam.photo .ctl.down:not(.shutter):not(.dpad):not(.set),
+.simcam.photo .dial .ctl.set.set:active, .simcam.photo .dial .ctl.set.set.down {
+  transform: none; filter: none; background: rgba(236, 168, 52, .28);
+}
+.simcam.photo .ctl.dpad:hover { box-shadow: none; }
+.simcam.photo .ctl.dpad::after { opacity: 0; }
+.simcam.photo .ctl.dpad:hover::after { opacity: .9; }
+.simcam.photo .dial.cross::before, .simcam.photo .dial.stick::before { display: none; }
+.simcam.photo .dial-ring { background: transparent; box-shadow: none; }
+.simcam.photo .dial.ring .ctl.set { --d: 34; }
+.simcam.photo .ctl.power { background: transparent; }
+.simcam.photo .ctl.lv::after { opacity: 0; }
+.simcam.photo.lv-on .ctl.lv::after { opacity: .9; inset: 40%; }
+.simcam.photo .ctl.pill { aspect-ratio: 1.6; border-radius: 18px; }
+.simcam.photo .ctl.home { z-index: 2; }
+
+/* the screen's glass: a faint sheen over whatever is on it */
+.simcam .screen::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(115deg, rgba(255, 255, 255, .07) 0%, rgba(255, 255, 255, .02) 32%, transparent 33%, transparent 100%);
+}
+
+/* under the camera: the live status and the small helpers (turn the dial, LiveView) */
+.mode-note .dot-sim { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; transition: background .2s; }
+.mode-note.live .dot-sim { background: var(--red); box-shadow: 0 0 0 3px rgba(224, 68, 47, .2); }
+.mode-note.work .dot-sim { background: var(--amber); animation: sim-pulse 1s ease-in-out infinite; }
+@keyframes sim-pulse { 50% { opacity: .35; } }
+.sim-tools { display: flex; align-items: center; gap: 8px; }
+.sim-tools .mini {
+  display: inline-grid; place-items: center; min-width: 40px; height: 40px; padding: 0 10px;
+  border: 1px solid var(--hair-strong); border-radius: 6px; background: none; color: var(--ink);
+  font: 600 13px var(--font); cursor: pointer;
+}
+.sim-tools .mini:hover { border-color: var(--ink); }
+.sim-tools .mini:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.sim-tools .mini.on { border-color: var(--red); color: #ffb3a5; }
+.sim-keys { font-size: 13px; color: var(--faint); margin: 0; }
+.sim-keys kbd { font: 600 12px var(--font); border: 1px solid var(--hair-strong); border-radius: 4px; padding: 1px 5px; color: var(--muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .simcam .ctl.shutter::before, .mode-note.work .dot-sim { animation: none; }
+  .sim-frame.swap { animation: none; }
+}
+
+/* ---------- M-Film Sony (assets/sim/sony/embed.js): the app's own screens on a photo of the
+   camera's back. The photo has a clear hole where the LCD is, so it sits over the screen; the
+   buttons are the photo's own, with pressable spots over them that light up when used. */
+.sonycam {
+  position: relative; width: 100%; margin: 0 auto;
+  user-select: none; -webkit-user-select: none; touch-action: manipulation;
+  filter: drop-shadow(0 30px 40px rgba(0, 0, 0, .55));
+}
+.sonycam .body { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+.sonycam .sscreen { position: absolute; overflow: hidden; background: #000; }
+.sonycam .sscreen canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sonycam .sscreen.rest canvas { opacity: 0; transition: opacity .3s; }
+.sonycam .blackout { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+.sonycam .blackout.on { animation: sim-blackout .18s ease-out; }
+.sonycam .loading {
+  position: absolute; inset: 0; display: grid; place-items: center; padding: 8%; text-align: center;
+  color: var(--muted); font-size: 14px; background: #050505; transition: opacity .4s;
+}
+.sonycam .loading.gone { opacity: 0; pointer-events: none; }
+.sonycam .sk {
+  position: absolute; z-index: 2; padding: 0; border: 0; border-radius: 50%; background: transparent;
+  cursor: pointer; -webkit-tap-highlight-color: transparent; transition: box-shadow .12s, background .12s;
+}
+.sonycam .sk.pill { border-radius: 999px; }
+.sonycam .sk:hover, .sonycam .sk:focus-visible { outline: none; box-shadow: 0 0 0 2px rgba(236, 168, 52, .8); }
+.sonycam .sk.down, .sonycam .sk:active { background: rgba(236, 168, 52, .28); }
+.sonycam .sk.shutter { border-radius: 40% 40% 12% 12%; }
+.sonycam .swheel { position: absolute; z-index: 2; border-radius: 50%; touch-action: none; }
+.sonycam .swheel .sk.ring { inset: 0; width: 100%; height: 100%; cursor: grab; }
+.sonycam .swheel .sk.ring:active { background: transparent; cursor: grabbing; }
+.sonycam .swheel .sk.center {
+  left: 50%; top: 50%; width: var(--c); height: var(--c); translate: -50% -50%; z-index: 3;
+}
+/* the edge pressed: a lit arc on that side of the wheel */
+.sonycam .swheel::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0; z-index: 4;
+  background: conic-gradient(from calc(var(--a, 0deg) - 40deg), rgba(236, 168, 52, .55) 0 80deg, transparent 80deg);
+  -webkit-mask: radial-gradient(circle, transparent 52%, #000 54% 70%, transparent 72%);
+          mask: radial-gradient(circle, transparent 52%, #000 54% 70%, transparent 72%);
+  transition: opacity .14s;
+}
+.sonycam .swheel[data-press]::after { opacity: 1; }
+.sonycam .swheel[data-press="up"]::after { --a: 0deg; }
+.sonycam .swheel[data-press="right"]::after { --a: 90deg; }
+.sonycam .swheel[data-press="down"]::after { --a: 180deg; }
+.sonycam .swheel[data-press="left"]::after { --a: 270deg; }
+.sonycam .swheel.turning::after { opacity: .7; --a: var(--grip, 0deg); }
+@media (prefers-reduced-motion: reduce) { .sonycam .swheel::after { transition: none; } }
+/* on a phone the camera's buttons are small: the same buttons in a row under it, and bigger spots */
+.sim-tools .sony-pad { display: none; }
+@media (pointer: coarse) {
+  .sim-tools:has(.sony-pad) { flex-wrap: wrap; }
+  .sim-tools .sony-pad { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+  .sim-tools .sony-pad .mini { min-width: 44px; padding: 0 8px; }
+  .sonycam .sk:not(.ring):not(.center)::before { content: ""; position: absolute; inset: -40%; border-radius: 50%; }
+}

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="th" data-lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cameras: Canon EOS, Canon PowerShot and Sony · M-Film</title>
+<meta name="description" content="Which Canon EOS, Canon PowerShot and Sony cameras run M-Film, the film camera interface: ready, beta and planned models, and the firmware for each.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="M-Film">
+<meta property="og:title" content="Cameras: Canon EOS, Canon PowerShot and Sony · M-Film">
+<meta property="og:description" content="Which Canon EOS, Canon PowerShot and Sony cameras run M-Film, the film camera interface: ready, beta and planned models, and the firmware for each.">
+<meta property="og:url" content="https://mfilm.app/cameras.html">
+<link rel="canonical" href="https://mfilm.app/cameras.html">
+<meta property="og:image" content="https://mfilm.app/assets/img/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@mfilm_official">
+<link rel="icon" href="assets/img/mfilm.png">
+<link rel="stylesheet" href="assets/css/v2.css?v=28">
+</head>
+<!-- Production: one page per family at /cameras/<family>/ ; this prototype keeps them on one page with a sticky family nav. -->
+<body data-page="cameras">
+<main>
+  <header class="page-head wrap">
+    <div class="kicker"><span class="label"><span class="en">Cameras</span><span class="th">กล้อง</span></span></div>
+    <h1><span class="en">Will it run on my camera?</span><span class="th">กล้องของฉันใช้ได้ไหม</span></h1>
+    <p class="lede"><span class="en">Three camera families, each its own project. Find your body, read its mark.</span>
+      <span class="th">กล้อง 3 ตระกูล แต่ละตระกูลเป็นโปรเจกต์แยกกัน หารุ่นของคุณแล้วดูสถานะ</span></p>
+    <div class="legend" style="margin-top:36px">
+      <span class="st stable"><i></i><span class="en">Stable / working</span><span class="th">พร้อมใช้ / ใช้ได้</span></span>
+      <span class="st issues"><i></i><span class="en">Works, known issues</span><span class="th">ใช้ได้ มีปัญหาที่รู้</span></span>
+      <span class="st alpha"><i></i><span class="en">Alpha / testing</span><span class="th">Alpha / รอทดสอบ</span></span>
+      <span class="st dev"><i></i><span class="en">In development</span><span class="th">กำลังพัฒนา</span></span>
+    </div>
+  </header>
+
+  <section class="wrap" aria-labelledby="fams-h"><h2 class="sr-only" id="fams-h"><span class="en">The three families</span><span class="th">กล้อง 3 ตระกูล</span></h2><div class="fams" id="fams"></div></section>
+
+  <div class="wrap fam-nav" style="margin-top:72px">
+    <a href="#eos" class="on">Canon EOS</a><a href="#pshot">Canon PowerShot</a><a href="#sony">Sony</a>
+  </div>
+
+  <section class="wrap fam-sec" id="eos">
+    <div class="head">
+      <div><p class="label">Magic Lantern · v0.3.0</p><h2>Canon EOS</h2></div>
+      <div id="eos-sum"></div>
+    </div>
+    <table class="ct">
+      <thead><tr><th><span class="sr-only">Photo</span></th><th><span class="en">Camera</span><span class="th">รุ่น</span></th><th class="hide-s"><span class="en">Firmware</span><span class="th">Firmware</span></th><th><span class="en">Status</span><span class="th">สถานะ</span></th><th><span class="en">Notes</span><span class="th">หมายเหตุ</span></th><th><span class="sr-only">Try</span></th></tr></thead>
+      <tbody id="eos-rows"></tbody>
+    </table>
+    <p class="later" id="eos-later"></p>
+    <h3 style="font-size:24px;margin:56px 0 18px"><span class="en">New in v0.3.0</span><span class="th">มีอะไรใหม่ใน v0.3.0</span></h3>
+    <div id="eos-new"></div>
+  </section>
+
+  <section class="wrap fam-sec" id="pshot">
+    <div class="head">
+      <div><p class="label">CHDK 1.7.0 · v0.1.0-alpha.1 (pre-release)</p><h2>Canon PowerShot</h2></div>
+      <span class="st alpha"><i></i><span class="en">Alpha · for testers</span><span class="th">Alpha · สำหรับผู้ทดสอบ</span></span>
+    </div>
+    <div class="warn" style="margin-top:0"><b><span class="en">Never run on a real camera yet.</span><span class="th">ยังไม่เคยรันบนกล้องจริง</span></b>
+      <p><span class="en">Built and tested on a PC only. 8 films (optional zip). Develops at size S on the camera. Darkrooms (0.3.1 and later) reads PowerShot CR2 files from the G7 X, G5 X and G15, checked on sample files only, not yet on a roll from a CHDK camera.</span>
+        <span class="th">ทดสอบบน PC เท่านั้น มี 8 ฟิล์ม (zip เสริม) ล้างภาพในกล้องได้เฉพาะขนาด S ส่วนแอป Darkrooms (ตั้งแต่ 0.3.1) อ่านไฟล์ CR2 ของ G7 X, G5 X และ G15 ได้ แต่ตรวจกับไฟล์ตัวอย่างเท่านั้น ยังไม่ได้ลองกับม้วนจากกล้องที่ลง CHDK</span></p></div>
+    <table class="ct">
+      <thead><tr><th><span class="en">Camera</span><span class="th">รุ่น</span></th><th>Build</th><th><span class="en">Risk</span><span class="th">ความเสี่ยง</span></th><th><span class="en">Status</span><span class="th">สถานะ</span></th><th><span class="sr-only">Preview</span></th></tr></thead>
+      <tbody id="ps-rows"></tbody>
+    </table>
+    <p class="warn small"><span class="en">Never run on a real camera yet.</span><span class="th">ยังไม่เคยรันบนกล้องจริง</span></p>
+    <p style="margin-top:22px;display:flex;gap:10px;flex-wrap:wrap"><a class="btn sm" href="https://github.com/HNGSeries/mfilm-canon-film-simulation-CHDK/releases/download/v0.1.0-alpha.1/mfilm-chdk-0.1.0-alpha.1.zip"><span class="en">Download mfilm-chdk-0.1.0-alpha.1.zip</span><span class="th">ดาวน์โหลด mfilm-chdk-0.1.0-alpha.1.zip</span></a><a class="btn ghost sm" href="https://mighty-hoernsche.de/trunk/" target="_blank" rel="noopener"><span class="en">CHDK 1.7.0 trunk ↗</span><span class="th">CHDK 1.7.0 trunk ↗</span></a><a class="btn ghost sm" href="install.html?cam=pshot"><span class="en">Tester guide →</span><span class="th">คู่มือผู้ทดสอบ →</span></a></p>
+  </section>
+
+  <section class="wrap fam-sec" id="sony">
+    <div class="head">
+      <div><p class="label">PlayMemories Camera Apps · 0.1.0 Full · <span class="en">79 films</span><span class="th">ฟิล์ม 79 แบบ</span></p><h2>Sony</h2></div>
+      <span class="st stable"><i></i><span class="en">Ready on a5000</span><span class="th">a5000 พร้อมใช้</span></span>
+    </div>
+    <table class="ct">
+      <thead><tr><th><span class="en">Camera</span><span class="th">รุ่น</span></th><th><span class="en">Where it stands</span><span class="th">ความคืบหน้า</span></th><th><span class="en">Status</span><span class="th">สถานะ</span></th></tr></thead>
+      <tbody>
+        <tr><td><b>Sony a5000</b> <span class="faint">ILCE-5000</span></td>
+          <td class="muted"><span class="en">Tested on a real camera (firmware 1.10), one-click installer included. Shelf, rolls, in-camera darkroom.</span><span class="th">ทดสอบบนกล้องจริงแล้ว (firmware 1.10) รวมถึงโปรแกรมติดตั้งคลิกเดียว มีชั้นฟิล์ม ม้วนฟิล์ม ห้องมืดในกล้อง</span></td>
+          <td><span class="st stable"><i></i><span class="en">Working</span><span class="th">ใช้ได้</span></span></td></tr>
+        <tr><td><b>Sony a5100</b> <span class="faint">ILCE-5100</span></td>
+          <td class="muted" rowspan="4"><span class="en">The same app and installer. Passes PC tests with each body's RAW files; not yet tested on a real camera. Tried it? Send us MFILM/MFILM.LOG.</span><span class="th">แอปและโปรแกรมติดตั้งตัวเดียวกัน ผ่านการทดสอบบน PC ด้วยไฟล์ RAW ของแต่ละรุ่น ยังไม่ทดสอบบนกล้องจริง ถ้าลองแล้วช่วยส่ง MFILM/MFILM.LOG มาให้เรา</span></td>
+          <td><span class="st alpha"><i></i><span class="en">Testing</span><span class="th">รอทดสอบ</span></span></td></tr>
+        <tr><td><b>Sony a6000</b> <span class="faint">ILCE-6000</span></td>
+          <td><span class="st alpha"><i></i><span class="en">Testing</span><span class="th">รอทดสอบ</span></span></td></tr>
+        <tr><td><b>Sony a6300</b> <span class="faint">ILCE-6300</span></td>
+          <td><span class="st alpha"><i></i><span class="en">Testing</span><span class="th">รอทดสอบ</span></span></td></tr>
+        <tr><td><b>Sony a6500</b> <span class="faint">ILCE-6500</span></td>
+          <td><span class="st alpha"><i></i><span class="en">Testing</span><span class="th">รอทดสอบ</span></span></td></tr>
+      </tbody>
+    </table>
+    <p class="later"><span class="en">Develops compressed RAW (ARW) only. One installer for all five, Windows or Mac; other PlayMemories cameras are not supported. <a class="link" href="install.html?cam=sony">Install it →</a></span><span class="th">ล้างได้เฉพาะ RAW แบบบีบอัด (ARW) โปรแกรมติดตั้งเดียวใช้ได้ทั้ง 5 รุ่น ทั้ง Windows และ Mac กล้อง PlayMemories รุ่นอื่นยังไม่รองรับ <a class="link" href="install.html?cam=sony">ติดตั้ง →</a></span></p>
+  </section>
+
+  <nav class="next wrap"><a href="install.html"><span><span class="label"><span class="en">Next</span><span class="th">ถัดไป</span></span><b><span class="en">Install it</span><span class="th">ติดตั้งลงกล้อง</span></b></span><span class="arrow">→</span></a></nav>
+</main>
+<script src="assets/js/config.js?v=28"></script>
+<script src="assets/js/data.js?v=28"></script>
+<script src="assets/js/app.js?v=28"></script>
+</body>
+</html>

@@ -1,0 +1,190 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: Barlow; font-weight: 500; src: url(fonts/Barlow-Medium.ttf); }
+@font-face { font-family: Barlow; font-weight: 600; src: url(fonts/Barlow-SemiBold.ttf); }
+@font-face { font-family: Barlow; font-weight: 700; src: url(fonts/Barlow-Bold.ttf); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; src: url(fonts/BarlowCondensed-Bold.ttf); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1080px; height: 1350px; overflow: hidden; background: #0b0b0a; }
+.slide { display: none; position: relative; width: 1080px; height: 1350px; padding: 64px 64px 56px; color: #ece8e1;
+  font-family: Barlow, sans-serif; flex-direction: column;
+  background: radial-gradient(ellipse 80% 50% at 50% 62%, rgba(236,168,52,.10), transparent 70%), #0b0b0a; }
+.slide.on { display: flex; }
+.grain { position: absolute; inset: 0; pointer-events: none; opacity: .06;
+  background-image: radial-gradient(#fff .6px, transparent .7px); background-size: 3px 3px; }
+.top { display: flex; justify-content: space-between; align-items: center; }
+.brand { display: flex; align-items: center; gap: 14px; font: 700 30px "Barlow Condensed"; letter-spacing: .14em; }
+.brand img { width: 48px; height: 48px; }
+.page { font-weight: 600; font-size: 22px; letter-spacing: .16em; color: #8a847b; }
+.tag { margin-top: 30px; font-weight: 700; font-size: 24px; letter-spacing: .24em; color: #eca834; }
+h1 { margin-top: 10px; font: 700 120px/0.9 "Barlow Condensed"; text-transform: uppercase; }
+h1.mid { font-size: 92px; }
+h1 em { font-style: normal; color: #eca834; }
+.lede { margin-top: 18px; font-weight: 500; font-size: 30px; line-height: 1.35; color: #b0a99f; }
+.shot { margin-top: auto; border-radius: 14px; overflow: hidden; border: 2px solid #2a2826;
+  box-shadow: 0 30px 60px rgba(0,0,0,.6); }
+.shot img { display: block; width: 100%; }
+.list { margin-top: 44px; display: flex; flex-direction: column; gap: 26px; }
+.item { display: flex; gap: 26px; align-items: flex-start; }
+.num { flex: 0 0 64px; font: 700 44px/1 "Barlow Condensed"; color: #eca834; }
+.item b { display: block; font: 700 40px/1.05 "Barlow Condensed"; letter-spacing: .01em; text-transform: uppercase; }
+.item span { display: block; margin-top: 6px; font-weight: 500; font-size: 24px; line-height: 1.35; color: #9d968c; }
+.cards { margin-top: 40px; display: flex; flex-direction: column; gap: 20px; }
+.card { padding: 28px 32px; border-radius: 14px; background: #151412; border: 1.5px solid #2a2826; }
+.card.dash { border-style: dashed; background: transparent; }
+.card .k { font: 700 18px Barlow; letter-spacing: .22em; color: #eca834; }
+.card .v { margin-top: 8px; font: 700 54px/1 "Barlow Condensed"; text-transform: uppercase; }
+.card .s { margin-top: 10px; font-weight: 500; font-size: 23px; line-height: 1.35; color: #9d968c; }
+.mono { margin-top: 12px; font: 600 30px Consolas, monospace; color: #ece8e1; }
+.mono i { font-style: normal; color: #eca834; }
+.foot { margin-top: auto; padding-top: 26px; display: flex; justify-content: space-between; align-items: flex-end; gap: 30px; }
+.pill { white-space: nowrap; font-weight: 700; font-size: 24px; padding: 13px 24px; border-radius: 999px; background: #eca834; color: #17110a; }
+.fine { font-weight: 500; font-size: 16px; line-height: 1.4; color: #8a847b; text-align: right; }
+.swipe { font: 700 22px Barlow; letter-spacing: .2em; color: #8a847b; }
+.photos { margin-top: 36px; flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1.2fr 1fr; gap: 14px; }
+.ph { border-radius: 12px; background-size: cover; background-position: center; border: 2px solid #2a2826; box-shadow: 0 24px 50px rgba(0,0,0,.55); }
+.ph { position: relative; }
+.ph.wide { grid-column: span 2; }
+.photos.four { grid-template-rows: 1fr 1fr; gap: 22px 26px; margin-right: 18px; margin-bottom: 18px; }
+.ph .can { position: absolute; right: -30px; bottom: -30px; height: 190px; filter: drop-shadow(0 16px 20px rgba(0,0,0,.65)); }
+.ph .lbl { position: absolute; left: 16px; bottom: 14px; font: 700 16px Barlow; letter-spacing: .2em; padding: 6px 12px; border-radius: 999px; background: rgba(11,11,10,.72); color: #eca834; }
+.grid { margin-top: auto; display: flex; flex-wrap: wrap; justify-content: center; gap: 14px 22px; }
+.cell { width: 172px; display: flex; flex-direction: column; align-items: center; }
+.stage { width: 100%; height: 150px; display: flex; align-items: flex-end; }
+.cam { position: relative; width: 100%; }
+.cam .scr { position: absolute; background-size: cover; background-position: center; background-color: #000; }
+.cam img.body { position: relative; display: block; width: 100%; height: auto; filter: drop-shadow(0 12px 18px rgba(0,0,0,.6)); }
+.name { margin-top: 8px; font: 700 24px "Barlow Condensed"; letter-spacing: .04em; text-align: center; white-space: nowrap; }
+.alt { font-weight: 500; font-size: 13px; color: #8a847b; text-align: center; min-height: 16px; white-space: nowrap; }
+.cell.new .name { color: #eca834; }
+.badge { position: absolute; top: -10px; right: -6px; z-index: 2; font: 700 14px Barlow; letter-spacing: .16em; padding: 5px 10px; border-radius: 999px; background: #eca834; color: #17110a; }
+.testing { margin-top: 26px; padding: 14px 20px; border: 1.5px dashed #3a3835; border-radius: 10px; font: 700 24px "Barlow Condensed"; letter-spacing: .06em; color: #b0a99f; display: flex; gap: 18px; align-items: center; }
+.testing span { font: 700 17px Barlow; letter-spacing: .2em; color: #eca834; }
+.hero { margin-top: auto; display: grid; grid-template-columns: 1fr 340px; gap: 20px 34px; align-items: end; }
+.hero figure { display: flex; flex-direction: column; align-items: center; }
+.hero img { display: block; width: 100%; height: auto; filter: drop-shadow(0 26px 34px rgba(0,0,0,.7)); }
+.hero .side { display: flex; flex-direction: column; gap: 34px; }
+.hero .side img { width: 300px; }
+.hero figcaption { margin-top: 12px; text-align: center; }
+.hero figcaption .k { font: 700 16px Barlow; letter-spacing: .2em; color: #8a847b; }
+.hero figcaption .k.on { display: inline-block; padding: 6px 14px; border-radius: 999px; background: #eca834; color: #17110a; font-size: 17px; }
+.hero figcaption b { display: block; margin-top: 6px; font: 700 34px "Barlow Condensed"; letter-spacing: .04em; }
+.hero .main figcaption b { font-size: 50px; }
+</style></head>
+<body>
+
+<!-- 1: new cameras hero -->
+<div class="slide" id="s1"><div class="grain"></div>
+  <div class="top"><div class="brand"><img src="img/mfilm.png">M-FILM</div><div class="page">1 / 5</div></div>
+  <div class="tag">NEW IN 0.2.5</div>
+  <h1 class="mid">The 70D<br><em>works now.</em></h1>
+  <div class="lede">Plus two more Canons for testers.<br>13 Canon cameras supported in all.</div>
+  <div class="hero">
+    <figure class="main"><img src="img/cam-70d.png"><figcaption><div class="k on">NOW WORKS</div><b>EOS 70D</b></figcaption></figure>
+    <div class="side">
+      <figure><img src="img/cam-m2.png"><figcaption><div class="k">BETA · FOR TESTERS</div><b>EOS M2</b></figcaption></figure>
+      <figure><img src="img/cam-1200d.png"><figcaption><div class="k">BETA · FOR TESTERS</div><b>EOS 1200D</b></figcaption></figure>
+    </div>
+  </div>
+  <div class="foot">
+    <div class="pill">Free · link in bio</div>
+    <div class="swipe">SWIPE →</div>
+  </div>
+</div>
+
+<!-- 1: supported cameras -->
+<div class="slide" id="s4"><div class="grain"></div>
+  <div class="top"><div class="brand"><img src="img/mfilm.png">M-FILM</div><div class="page">4 / 5</div></div>
+  <div class="tag">WORKS ON YOUR CANON</div>
+  <h1 class="mid">13 Canon<br><em>cameras.</em></h1>
+  <div class="lede">New in 0.2.5: the EOS 70D. Find yours below.</div>
+  <div class="grid" id="grid"></div>
+  <div class="testing"><span>IN TESTING</span>EOS M2 · EOS 1200D · EOS 1300D · EOS 700D</div>
+  <div class="foot">
+    <div class="pill">Free · link in bio</div>
+    <div class="swipe">SWIPE →</div>
+  </div>
+</div>
+<script>
+// screen rects from site/js/bodies.js, in each photo's pixels
+const C = [
+  ['70d','EOS 70D','',[1400,1138],[199,543,669,458],1],
+  ['eosm','EOS M','',[1400,905],[178,238,795,531]],
+  ['5d3','EOS 5D Mark III','',[1400,1191],[207,586,629,430]],
+  ['5d2','EOS 5D Mark II','',[1400,1126],[213,547,550,410]],
+  ['6d','EOS 6D','',[1400,1155],[185,532,659,463]],
+  ['50d','EOS 50D','',[1400,1179],[129,542,613,450]],
+  ['60d','EOS 60D','',[1400,1124],[177,552,639,436]],
+  ['100d','EOS 100D','Rebel SL1 · Kiss X7',[1400,1202],[118,572,775,522]],
+  ['500d','EOS 500D','Rebel T1i · Kiss X3',[1400,1200],[113,612,680,514]],
+  ['550d','EOS 550D','Rebel T2i · Kiss X4',[1400,1162],[116,579,698,469]],
+  ['600d','EOS 600D','Rebel T3i · Kiss X5',[1400,1110],[195,513,702,484]],
+  ['650d','EOS 650D','Rebel T4i · Kiss X6i',[1400,1130],[217,527,697,453]],
+  ['1100d','EOS 1100D','Rebel T3 · Kiss X50',[1400,1172],[149,583,628,452]],
+];
+const pct = (a, b) => (a / b * 100) + '%';
+document.getElementById('grid').innerHTML = C.map(([id, name, alt, v, s, isNew]) => `
+  <div class="cell${isNew ? ' new' : ''}"><div class="stage"><div class="cam" style="aspect-ratio:${v[0]}/${v[1]}">${isNew ? '<div class="badge">NEW</div>' : ''}
+    <div class="scr" style="left:${pct(s[0],v[0])};top:${pct(s[1],v[1])};width:${pct(s[2],v[0])};height:${pct(s[3],v[1])};background-image:url('img/ui-shelf.png')"></div>
+    <img class="body" src="img/${id}.webp"></div></div>
+    <div class="name">${name}</div><div class="alt">${alt}</div></div>`).join('');
+</script>
+
+<!-- 1: cover -->
+<div class="slide" id="s2"><div class="grain"></div>
+  <div class="top"><div class="brand"><img src="img/mfilm.png">M-FILM</div><div class="page">2 / 5</div></div>
+  <div class="tag">FREE UPDATE</div>
+  <h1>Version<br><em>0.2.5</em> is out.</h1>
+  <div class="lede">Grain that matches Darkrooms, the 70D working,<br>and two new Canons for testers.</div>
+  <div class="photos four" id="four"></div>
+  <script>
+  // four RAWs (raw.pixls.us, CC0), each developed with a different film by M-Film's own darkroom code
+  // canisters: generated in Google Flow (Nano Banana 3), transparent PNG, film name + ISO only, no maker logos
+  const rolls = ['velvia50', 'portra400', 'ektar100', 'superia400'];
+  document.getElementById('four').innerHTML = rolls.map(k =>
+    `<div class="ph" style="background-image:url(img/film-${k}.jpg)"><img class="can" src="img/can-${k}.png"></div>`).join('');
+  </script>
+  <div class="foot">
+    <div class="pill">Free · link in bio</div>
+    <div class="swipe">SWIPE →</div>
+  </div>
+</div>
+
+<!-- 2: what's new -->
+<div class="slide" id="s3"><div class="grain"></div>
+  <div class="top"><div class="brand"><img src="img/mfilm.png">M-FILM</div><div class="page">3 / 5</div></div>
+  <div class="tag">WHAT'S NEW IN 0.2.5</div>
+  <div class="list">
+    <div class="item"><div class="num">01</div><div><b>Grain that matches Darkrooms</b><span>Each film stock gets its own grain. A 3200 no longer looks as fine as a 100.</span></div></div>
+    <div class="item"><div class="num">02</div><div><b>The shelf opens on your film</b><span>The film shelf now opens on the stock that's actually in the camera.</span></div></div>
+    <div class="item"><div class="num">03</div><div><b>Damaged RAWs fail safely</b><span>A broken file now shows why, instead of freezing the darkroom.</span></div></div>
+    <div class="item"><div class="num">04</div><div><b>Missing files are named</b><span>The darkroom panel tells you which RAW isn't on the card.</span></div></div>
+    <div class="item"><div class="num">05</div><div><b>Easier downloads</b><span>Each zip is named for your camera and its firmware.</span></div></div>
+  </div>
+  <div class="shot" style="width:720px;align-self:center"><img src="img/ui-shelf.png"></div>
+  <div class="foot">
+    <div class="fine" style="text-align:left">Full changelog on GitHub · HNGSeries/mfilm-canon-film-simulation</div>
+    <div class="swipe">SWIPE →</div>
+  </div>
+</div>
+
+<!-- 3: cameras -->
+<div class="slide" id="s5"><div class="grain"></div>
+  <div class="top"><div class="brand"><img src="img/mfilm.png">M-FILM</div><div class="page">5 / 5</div></div>
+  <div class="tag">CAMERAS</div>
+  <h1 class="mid">More Canons<br><em>on board.</em></h1>
+  <div class="cards">
+    <div class="card"><div class="k">NOW WORKS</div><div class="v">EOS 70D</div><div class="s">It had a known problem. Now it works.</div></div>
+    <div class="card dash"><div class="k">NEW · FOR TESTERS (BETA)</div><div class="v">EOS M2 · EOS 1200D</div><div class="s">Not tried end to end yet. Testers wanted: send us your log.</div></div>
+    <div class="card"><div class="k">FIND YOUR ZIP</div><div class="mono">mfilm-<i>eosm</i>-<i>202</i>-0.2.5.zip</div><div class="s">Camera + firmware in the name. Beta zips end in _BETA.</div></div>
+    <div class="card dash"><div class="k">TIP</div><div class="s" style="color:#ece8e1">Switch off, open the card door, and wait for the card light to go out (or 5 seconds) before taking the card out.</div></div>
+  </div>
+  <div class="foot">
+    <div class="pill">Free · link in bio</div>
+    <div class="fine">Runs on Magic Lantern. Needs the Canon firmware listed for each camera.<br>Not affiliated with Canon. Use at your own risk.</div>
+  </div>
+</div>
+
+<script>document.getElementById(location.hash.slice(1) || 's1').classList.add('on');</script>
+</body></html>

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="th" data-lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M-Film · Your camera, shot like film</title>
+<meta name="description" content="A film camera's interface for Canon EOS, Canon PowerShot and Sony cameras. Load a roll from 79 film stocks, shoot without looking, then develop. Try it here, on a camera in your browser.">
+<meta property="og:title" content="M-Film · Your camera, shot like film">
+<meta property="og:description" content="Try the film camera in your browser: load a roll, shoot it, develop it.">
+<meta property="og:url" content="https://mfilm.app/">
+<link rel="canonical" href="https://mfilm.app/">
+<meta property="og:image" content="https://mfilm.app/assets/img/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@mfilm_official">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "SoftwareApplication",
+ "name": "M-Film",
+ "url": "https://mfilm.app/",
+ "applicationCategory": "MultimediaApplication",
+ "operatingSystem": "Canon EOS (Magic Lantern), Canon PowerShot (CHDK), Sony (PlayMemories Camera Apps)",
+ "description": "A film camera's interface for Canon EOS, Canon PowerShot and Sony cameras: load a roll from 79 film stocks, shoot without looking, then develop.",
+ "image": "https://mfilm.app/assets/img/social-preview.png",
+ "offers": {
+  "@type": "Offer",
+  "price": "0",
+  "priceCurrency": "USD"
+ },
+ "author": {
+  "@type": "Person",
+  "name": "HNGSeries",
+  "url": "https://github.com/HNGSeries"
+ },
+ "sameAs": [
+  "https://www.instagram.com/mfilm.official/",
+  "https://www.threads.com/@mfilm.official",
+  "https://x.com/mfilm_official"
+ ]
+}
+</script>
+<script>
+/* Old one-page links (index.html#darkrooms and friends) now have pages of their own. */
+(function () {
+  var to = { cam: 'try.html', model: 'try.html', films: 'films.html', shelves: 'films.html', 'film-view': 'films.html',
+    cameras: 'cameras.html', 'cam-later': 'cameras.html', darkrooms: 'darkrooms.html', 'dr-links': 'darkrooms.html',
+    download: 'faq.html#download', dl: 'faq.html#download', 'dl-title': 'faq.html#download', get: 'faq.html#download', faq: 'faq.html' };
+  var h = location.hash.slice(1);
+  if (Object.prototype.hasOwnProperty.call(to, h)) location.replace(to[h]);
+})();
+</script>
+<link rel="icon" href="assets/img/mfilm.png">
+<link rel="stylesheet" href="assets/css/v2.css?v=28">
+<link rel="stylesheet" href="assets/css/sim.css?v=28">
+</head>
+<body data-page="home">
+<main>
+
+  <!-- HERO: mega type + a moving film strip of every film -->
+  <section class="hero wrap">
+    <p class="label rv"><span class="en">Film simulation for the camera you already own</span><span class="th">ฟิล์มซิมูเลชันสำหรับกล้องที่คุณมีอยู่แล้ว</span></p>
+    <h1 class="rv" style="margin-top:18px">
+      <span class="en">Your camera.<br><em>Shot like film.</em></span>
+      <span class="th">กล้องของคุณ<br><em>ถ่ายแบบฟิล์ม</em></span>
+    </h1>
+    <div class="hero-row rv">
+      <p class="lede"><span class="en">Load a roll, shoot it to the end, develop it. No picture to check after each frame. <b class="n-films"></b> film looks, three camera families, one way of shooting.</span>
+        <span class="th">ใส่ฟิล์ม ถ่ายจนหมดม้วน แล้วล้าง ไม่มีภาพให้ดูหลังกดชัตเตอร์ มีโทนฟิล์ม <b class="n-films"></b> แบบ กล้อง 3 ตระกูล วิธีถ่ายแบบเดียวกัน</span></p>
+      <div class="hero-actions">
+        <a class="btn" href="try.html"><span class="en">Try a camera</span><span class="th">ลองเล่นกล้อง</span></a>
+        <a class="btn ghost" href="install.html"><span class="en">Install</span><span class="th">ติดตั้ง</span></a>
+      </div>
+    </div>
+    <div class="mounts rv" id="mounts"></div>
+  </section>
+
+  <div class="strip" id="strip" style="margin-top:72px" role="region" aria-label="Films"></div>
+
+  <!-- CAMERA STAGE TEASER: same component as the Try page -->
+  <section class="band wrap" id="teaser">
+    <div class="band-head rv">
+      <h2><span class="en">Pick a brand. Pick a body.<br>Play with it here.</span><span class="th">เลือกยี่ห้อ เลือกรุ่น<br>แล้วลองเล่นได้เลย</span></h2>
+      <p><span class="en">Every camera family has its own tab. Each one tells you straight what you can do with it today, from fully playable to coming later.</span>
+        <span class="th">กล้องแต่ละตระกูลมีแท็บของตัวเอง และบอกตรง&nbsp;ๆ ว่าวันนี้ทำอะไรได้บ้าง ตั้งแต่เล่นได้จริงไปจนถึงยังไม่เปิดให้ใช้</span></p>
+    </div>
+    <div class="stage">
+      <div class="stage-light" aria-hidden="true"></div>
+      <div class="brand-tabs" role="tablist"></div>
+      <div class="stage-host" style="padding-top:40px"></div>
+      <div class="cam-under">
+        <span class="mode-note"></span>
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+          <span class="select"><select class="model-select" aria-label="Camera"></select></span>
+          <a class="btn sm" href="try.html"><span class="en">Open the full stage →</span><span class="th">เปิดหน้าลองเล่นเต็มจอ →</span></a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FILM SHOWCASE: one big print that develops -->
+  <section class="band wrap">
+    <div class="band-head rv">
+      <h2><span class="en"><span class="n-films"></span> films on the shelf</span><span class="th">ฟิล์มบนชั้น <span class="n-films"></span> แบบ</span></h2>
+      <p><span class="en">Bangkok, day and night, each frame developed through the real M-Film v0.2.7 colour table of its film.</span>
+        <span class="th">กรุงเทพฯ ทั้งกลางวันและกลางคืน แต่ละภาพล้างผ่านตารางสีจริงของฟิล์มนั้นใน M-Film v0.2.7</span></p>
+    </div>
+    <div class="showcase">
+      <div>
+        <div class="frame"><img id="sc-img" class="develop" alt=""></div>
+        <div class="cap" id="sc-cap"></div>
+      </div>
+      <div>
+        <ul class="sc-list" id="sc-list"></ul>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-top:22px"><button id="sc-play" class="btn ghost sm" type="button" aria-pressed="false"></button><a class="btn ghost" href="films.html"><span class="en">All films →</span><span class="th">ดูฟิล์มทั้งหมด →</span></a></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- WHAT IS NEW IN EOS v0.3.0 -->
+  <section class="band wrap">
+    <div class="band-head rv">
+      <h2><span class="en">New in Canon EOS v0.3.0</span><span class="th">มีอะไรใหม่ใน Canon EOS v0.3.0</span></h2>
+      <p><span class="en">Released 20 Dec 2026. Items marked alpha have not been tried on a camera yet.</span><span class="th">ออกเมื่อ 20 ธ.ค. 2026 รายการที่มีป้าย alpha ยังไม่ได้ลองบนกล้องจริง</span></p>
+    </div>
+    <div id="new027" class="rv"></div>
+  </section>
+
+  <!-- THREE FAMILIES = THREE REPOS -->
+  <section class="band wrap">
+    <div class="band-head rv">
+      <h2><span class="en">Three families. Honest status.</span><span class="th">กล้อง 3 ตระกูล <span style="white-space:nowrap">บอกสถานะตรง&nbsp;ๆ</span></span></h2>
+      <p><span class="en">Each family is its own project with its own release. The mark tells you where it stands.</span>
+        <span class="th">แต่ละตระกูลเป็นโปรเจกต์แยกกัน มีเวอร์ชันของตัวเอง สัญลักษณ์บอกสถานะ</span>
+        <span class="legend" style="border:0;padding:12px 0 0">
+          <span class="st stable"><i></i><span class="en">Stable</span><span class="th">พร้อมใช้</span></span>
+          <span class="st issues"><i></i><span class="en">Known issues</span><span class="th">มีปัญหาที่รู้</span></span>
+          <span class="st alpha"><i></i>Alpha</span>
+          <span class="st dev"><i></i><span class="en">In development</span><span class="th">กำลังพัฒนา</span></span>
+        </span></p>
+    </div>
+    <div class="fams rv" id="fams"></div>
+  </section>
+
+  <!-- DARKROOMS TEASER -->
+  <section class="band wrap">
+    <div class="dr-hero" style="padding:0">
+      <div class="rv">
+        <p class="label">Darkrooms</p>
+        <h2 style="font-size:var(--headline);margin:14px 0 18px;line-height:1.05"><span class="en">Develop the roll on your computer.</span><span class="th">ล้างฟิล์มบนคอมพิวเตอร์</span></h2>
+        <p class="muted"><span class="en">The camera develops its rolls by itself, slowly. Darkrooms, for Windows and Mac, does it fast and at full resolution: Canon EOS rolls, and PowerShot CR2 files as a first step since 0.3.1. Free for 2 rolls a day.</span>
+          <span class="th">กล้องล้างม้วนเองได้แต่ช้า Darkrooms บน Windows และ Mac ล้างได้เร็วและเต็มความละเอียด รองรับม้วนจาก Canon EOS และเริ่มอ่าน CR2 จาก PowerShot ตั้งแต่ 0.3.1 ใช้ฟรีวันละ 2 ม้วน</span></p>
+        <a class="btn ghost" style="margin-top:22px" href="darkrooms.html"><span class="en">About Darkrooms →</span><span class="th">รู้จัก Darkrooms →</span></a>
+      </div>
+      <figure class="mock" style="margin:0"><img class="develop" data-shot="darkroom" src="assets/img/app/dr-darkroom.webp" width="1600" height="875" alt="Darkrooms developing a roll under the red light, prints on the drying line"><span class="mock-tag"><span class="en">Design mockup 0.3.2</span><span class="th">ภาพจำลองจากแบบ 0.3.2</span></span></figure>
+    </div>
+  </section>
+
+  <nav class="next wrap"><a href="try.html"><span><span class="label"><span class="en">Next</span><span class="th">ถัดไป</span></span><b><span class="en">Try a camera</span><span class="th">ลองเล่นกล้อง</span></b></span><span class="arrow">→</span></a></nav>
+</main>
+<script src="assets/js/config.js?v=28"></script>
+<script src="assets/js/data.js?v=28"></script>
+<script src="assets/js/app.js?v=28"></script>
+</body>
+</html>

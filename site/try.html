@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="th" data-lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try a camera in your browser · M-Film</title>
+<meta name="description" content="Try M-Film in your browser: load a roll, shoot it and develop it on a Canon EOS, PowerShot or Sony back drawn on the page, with the same code as on the camera.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="M-Film">
+<meta property="og:title" content="Try a camera in your browser · M-Film">
+<meta property="og:description" content="Try M-Film in your browser: load a roll, shoot it and develop it on a Canon EOS, PowerShot or Sony back drawn on the page, with the same code as on the camera.">
+<meta property="og:image" content="https://mfilm.app/assets/img/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@mfilm_official">
+<link rel="icon" href="assets/img/mfilm.png">
+<link rel="stylesheet" href="assets/css/v2.css?v=28">
+<link rel="stylesheet" href="assets/css/sim.css?v=28">
+</head>
+<body data-page="try">
+<main id="try">
+  <section class="wrap" style="padding-top:48px">
+    <div style="display:flex;justify-content:space-between;align-items:end;gap:24px;flex-wrap:wrap">
+      <h1 style="font-size:var(--display);line-height:1"><span class="en">Try a camera</span><span class="th">ลองเล่นกล้อง</span></h1>
+      <p class="faint small sim-keys"><span data-keys="wasm"><span class="en">Canon EOS keys: <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> · <kbd>Enter</kbd> SET · <kbd>Space</kbd> shutter · <kbd>[</kbd><kbd>]</kbd> dial · <kbd>Delete</kbd> M-Film home · <kbd>M</kbd> MENU (Canon’s menu) · <kbd>P</kbd> PLAY · <kbd>I</kbd> INFO</span><span class="th">คีย์ลัด Canon EOS: <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> · <kbd>Enter</kbd> SET · <kbd>Space</kbd> ชัตเตอร์ · <kbd>[</kbd><kbd>]</kbd> หมุนวงล้อ · <kbd>Delete</kbd> เปิด M-Film · <kbd>M</kbd> MENU (เมนู Canon) · <kbd>P</kbd> PLAY · <kbd>I</kbd> INFO</span></span><span data-keys="sony" hidden><span class="en">Sony keys: <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> · <kbd>Enter</kbd> ENTER · <kbd>Space</kbd> shutter · <kbd>[</kbd><kbd>]</kbd> wheel · <kbd>M</kbd> MENU · <kbd>P</kbd> PLAY · <kbd>R</kbd> MOVIE · <kbd>Delete</kbd> TRASH</span><span class="th">คีย์ลัด Sony: <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> · <kbd>Enter</kbd> ENTER · <kbd>Space</kbd> ชัตเตอร์ · <kbd>[</kbd><kbd>]</kbd> หมุนวงล้อ · <kbd>M</kbd> MENU · <kbd>P</kbd> PLAY · <kbd>R</kbd> MOVIE · <kbd>Delete</kbd> ถังขยะ</span></span></p>
+    </div>
+    <div class="brand-tabs" role="tablist" style="margin-top:36px"></div>
+  </section>
+
+  <section class="wrap try">
+    <!-- left: which body -->
+    <aside class="try-rail">
+      <p class="label"><span id="fam-sys"></span></p>
+      <h2 id="fam-name" style="font-size:26px;margin-top:6px"></h2>
+      <p id="fam-st" style="margin-top:8px"></p>
+      <ul class="model-list" aria-label="Models"></ul>
+      <a class="link small" style="display:inline-block;margin-top:16px" href="cameras.html"><span class="en">Every camera, with status →</span><span class="th">กล้องทุกรุ่นพร้อมสถานะ →</span></a>
+    </aside>
+
+    <!-- centre: the stage -->
+    <div class="stage">
+      <div class="stage-light" aria-hidden="true"></div>
+      <div class="stage-host"></div>
+      <div class="cam-under">
+        <span class="mode-note"></span>
+        <span class="select" hidden><select class="model-select" aria-label="Camera"></select></span>
+        <a class="link small" href="install.html"><span class="en">Install on my camera →</span><span class="th">ติดตั้งลงกล้องของฉัน →</span></a>
+      </div>
+      <div>
+        <p class="label" style="margin-top:22px"><span class="en">Film on the screen</span><span class="th">ฟิล์มบนจอ</span></p>
+        <div class="film-chips" id="chips"></div>
+      </div>
+    </div>
+
+    <!-- right: what to do, honest about what this is -->
+    <aside class="try-rail try-guide">
+      <p class="label"><span class="en">How to play</span><span class="th">วิธีเล่น</span></p>
+      <ol id="guide"></ol>
+      <p class="callout" id="callout"></p>
+    </aside>
+  </section>
+
+  <nav class="next wrap"><a href="films.html"><span><span class="label"><span class="en">Next</span><span class="th">ถัดไป</span></span><b><span class="en">Browse the films</span><span class="th">ดูฟิล์มทั้งหมด</span></b></span><span class="arrow">→</span></a></nav>
+</main>
+<script src="assets/js/config.js?v=28"></script>
+<script src="assets/js/data.js?v=28"></script>
+<script src="assets/js/app.js?v=28"></script>
+</body>
+</html>

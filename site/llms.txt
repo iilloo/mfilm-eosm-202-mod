@@ -1,0 +1,28 @@
+# M-Film
+
+> M-Film is a film camera's interface for digital cameras: load a roll from a shelf of 79 film stocks, shoot it to the end without checking each frame, then develop the roll, in the camera or on a computer with Darkrooms. Free, for Canon EOS (Magic Lantern), Canon PowerShot (CHDK) and Sony (PlayMemories Camera Apps).
+
+The film looks are made in the style of real film stocks (Kodak Portra, Gold, Ektar, Fujifilm Velvia, Ilford HP5, Kodak Tri-X, CineStill 800T and more); they are not measurements of the real films. Every RAW stays on the card.
+
+## Cameras
+
+- [Which cameras run M-Film](https://mfilm.app/cameras.html): every Canon EOS, Canon PowerShot and Sony model, ready, beta or planned, with its firmware
+- [Install on Canon EOS](https://mfilm.app/install.html?cam=eos): Magic Lantern cameras such as the EOS M, 100D, 600D, 650D, 6D and 5D Mark III
+- [Install on Canon PowerShot](https://mfilm.app/install.html?cam=pshot): CHDK cameras, alpha
+- [Install on Sony](https://mfilm.app/install.html?cam=sony): a5000 (ready), a5100, a6000, a6300 and a6500 (beta), with a one-click installer for Windows and Mac. Sony cameras without PlayMemories Camera Apps (a6400, a6600, a7 III, ZV-E10) can't run it
+
+## Films
+
+- [All film looks](https://mfilm.app/films.html): colour negative, slide, black and white and cine film
+- [One film, e.g. Kodak Portra 400](https://mfilm.app/film.html?f=portra400): its look, compared with another
+
+## Try and download
+
+- [Try it in your browser](https://mfilm.app/try.html): the same code as on the camera, on a camera back drawn on the page
+- [FAQ and download](https://mfilm.app/faq.html)
+- [Darkrooms](https://mfilm.app/darkrooms.html): develops M-Film rolls on Windows and Mac at full RAW resolution
+
+## Source
+
+- [M-Film for Canon EOS on GitHub](https://github.com/HNGSeries/mfilm-canon-film-simulation)
+- [M-Film for Canon PowerShot on GitHub](https://github.com/HNGSeries/mfilm-canon-film-simulation-CHDK)

@@ -442,52 +442,77 @@ static int cr2_render_rect(void *f, unsigned strip_off, int w, int h, int orient
     return ok;
 }
 
-/* Per-image adaptive 240-colour median-cut palette + serpentine Floyd-Steinberg
- * dithering for undeveloped CR2 single-frame previews (matching developed prints). */
+/* Fast per-image adaptive 240-colour median-cut palette (sparse non-zero 5-5-5
+ * bin compaction) + register-carried serpentine Sierra Lite error diffusion. */
+struct cr2_bin {
+    uint8_t r, g, b, pad;
+    uint32_t c;
+};
+
 struct cr2_box {
+    int start, end;
     uint8_t r0, r1, g0, g1, b0, b1;
     uint32_t count;
 };
 
-static void cr2_box_shrink(struct cr2_box *bx, const uint32_t *hist)
+static void cr2_box_bounds(struct cr2_box *bx, const struct cr2_bin *bins)
 {
     uint8_t r0 = 31, r1 = 0, g0 = 31, g1 = 0, b0 = 31, b1 = 0;
     uint32_t cnt = 0;
-    for (int r = bx->r0; r <= bx->r1; r++)
-        for (int g = bx->g0; g <= bx->g1; g++)
-        {
-            const uint32_t *row = hist + (r << 10) + (g << 5);
-            for (int b = bx->b0; b <= bx->b1; b++)
-            {
-                uint32_t c = row[b];
-                if (!c) continue;
-                cnt += c;
-                if (r < r0) r0 = (uint8_t) r;
-                if (r > r1) r1 = (uint8_t) r;
-                if (g < g0) g0 = (uint8_t) g;
-                if (g > g1) g1 = (uint8_t) g;
-                if (b < b0) b0 = (uint8_t) b;
-                if (b > b1) b1 = (uint8_t) b;
-            }
-        }
+    for (int i = bx->start; i < bx->end; i++)
+    {
+        uint8_t r = bins[i].r, g = bins[i].g, b = bins[i].b;
+        cnt += bins[i].c;
+        if (r < r0) r0 = r;
+        if (r > r1) r1 = r;
+        if (g < g0) g0 = g;
+        if (g > g1) g1 = g;
+        if (b < b0) b0 = b;
+        if (b > b1) b1 = b;
+    }
     bx->r0 = r0; bx->r1 = r1;
     bx->g0 = g0; bx->g1 = g1;
     bx->b0 = b0; bx->b1 = b1;
     bx->count = cnt;
 }
 
-static int cr2_median_cut(const uint32_t *hist, uint8_t pal[FOS_PRINT_COLOURS][3])
+static int cr2_median_cut(const uint16_t *hist, uint8_t pal[FOS_PRINT_COLOURS][3])
 {
-    struct cr2_box *boxes = fos_port_alloc(FOS_PRINT_COLOURS * (int) sizeof(*boxes));
-    if (!boxes)
+    int nbins = 0;
+    for (int i = 0; i < 32768; i++)
+        if (hist[i]) nbins++;
+    if (nbins == 0)
     {
         cr2_build_palette(pal);
         return FOS_PRINT_COLOURS;
     }
-    boxes[0].r0 = 0; boxes[0].r1 = 31;
-    boxes[0].g0 = 0; boxes[0].g1 = 31;
-    boxes[0].b0 = 0; boxes[0].b1 = 31;
-    cr2_box_shrink(&boxes[0], hist);
+
+    struct cr2_bin *bins = fos_port_alloc(nbins * (int) sizeof(*bins));
+    struct cr2_box *boxes = fos_port_alloc(FOS_PRINT_COLOURS * (int) sizeof(*boxes));
+    if (!bins || !boxes)
+    {
+        if (bins) fos_port_free(bins);
+        if (boxes) fos_port_free(boxes);
+        cr2_build_palette(pal);
+        return FOS_PRINT_COLOURS;
+    }
+
+    int bi = 0;
+    for (int i = 0; i < 32768; i++)
+    {
+        uint16_t c = hist[i];
+        if (!c) continue;
+        bins[bi].r = (uint8_t) (i >> 10);
+        bins[bi].g = (uint8_t) ((i >> 5) & 31);
+        bins[bi].b = (uint8_t) (i & 31);
+        bins[bi].pad = 0;
+        bins[bi].c = c;
+        bi++;
+    }
+
+    boxes[0].start = 0;
+    boxes[0].end = nbins;
+    cr2_box_bounds(&boxes[0], bins);
     int nb = 1;
 
     while (nb < FOS_PRINT_COLOURS)
@@ -496,11 +521,12 @@ static int cr2_median_cut(const uint32_t *hist, uint8_t pal[FOS_PRINT_COLOURS][3
         uint32_t best_score = 0;
         for (int i = 0; i < nb; i++)
         {
+            if (boxes[i].end - boxes[i].start < 2) continue;
             int sr = boxes[i].r1 - boxes[i].r0;
             int sg = boxes[i].g1 - boxes[i].g0;
             int sb = boxes[i].b1 - boxes[i].b0;
             int span = sr > sg ? (sr > sb ? sr : sb) : (sg > sb ? sg : sb);
-            if (span == 0 || boxes[i].count < 2) continue;
+            if (span == 0) continue;
             uint32_t score = (uint32_t) span * boxes[i].count;
             if (score > best_score) { best_score = score; best = i; }
         }
@@ -511,60 +537,64 @@ static int cr2_median_cut(const uint32_t *hist, uint8_t pal[FOS_PRINT_COLOURS][3
         int sg = (b.g1 - b.g0) * 4;
         int sb = (b.b1 - b.b0) * 3;
         int axis = (sg >= sr && sg >= sb) ? 1 : (sr >= sb ? 0 : 2);
+
+        uint32_t proj[32];
+        memset(proj, 0, sizeof(proj));
+        for (int i = b.start; i < b.end; i++)
+        {
+            int v = (axis == 0) ? bins[i].r : (axis == 1 ? bins[i].g : bins[i].b);
+            proj[v] += bins[i].c;
+        }
+        int lo = (axis == 0) ? b.r0 : (axis == 1 ? b.g0 : b.b0);
+        int hi = (axis == 0) ? b.r1 : (axis == 1 ? b.g1 : b.b1);
         uint32_t half = b.count >> 1;
         uint32_t acc = 0;
-        int split = (axis == 0) ? b.r0 : (axis == 1 ? b.g0 : b.b0);
-        int hi    = (axis == 0) ? b.r1 : (axis == 1 ? b.g1 : b.b1);
-
-        for (int v = split; v < hi; v++)
+        int split = lo;
+        for (int v = lo; v < hi; v++)
         {
-            uint32_t slice = 0;
-            if (axis == 0)
-                for (int g = b.g0; g <= b.g1; g++)
-                    for (int bb = b.b0; bb <= b.b1; bb++)
-                        slice += hist[(v << 10) | (g << 5) | bb];
-            else if (axis == 1)
-                for (int r = b.r0; r <= b.r1; r++)
-                    for (int bb = b.b0; bb <= b.b1; bb++)
-                        slice += hist[(r << 10) | (v << 5) | bb];
-            else
-                for (int r = b.r0; r <= b.r1; r++)
-                    for (int g = b.g0; g <= b.g1; g++)
-                        slice += hist[(r << 10) | (g << 5) | v];
-            acc += slice;
+            acc += proj[v];
             split = v;
             if (acc >= half) break;
         }
         if (split >= hi) split = hi - 1;
 
-        struct cr2_box b2 = b;
-        if (axis == 0) { b.r1 = (uint8_t) split; b2.r0 = (uint8_t) (split + 1); }
-        else if (axis == 1) { b.g1 = (uint8_t) split; b2.g0 = (uint8_t) (split + 1); }
-        else { b.b1 = (uint8_t) split; b2.b0 = (uint8_t) (split + 1); }
+        /* Partition bins[b.start .. b.end) in-place around <= split */
+        int p = b.start, q = b.end - 1;
+        while (p <= q)
+        {
+            int vp = (axis == 0) ? bins[p].r : (axis == 1 ? bins[p].g : bins[p].b);
+            if (vp <= split) { p++; continue; }
+            int vq = (axis == 0) ? bins[q].r : (axis == 1 ? bins[q].g : bins[q].b);
+            if (vq > split) { q--; continue; }
+            struct cr2_bin tmp = bins[p];
+            bins[p] = bins[q];
+            bins[q] = tmp;
+            p++;
+            q--;
+        }
+        if (p <= b.start || p >= b.end) break;
 
-        cr2_box_shrink(&b, hist);
-        cr2_box_shrink(&b2, hist);
+        struct cr2_box b2 = b;
+        b.end = p;
+        b2.start = p;
+        cr2_box_bounds(&b, bins);
+        cr2_box_bounds(&b2, bins);
         boxes[best] = b;
-        if (b2.count > 0) boxes[nb++] = b2;
+        boxes[nb++] = b2;
     }
 
     for (int i = 0; i < nb; i++)
     {
         uint32_t sr = 0, sg = 0, sb = 0, cnt = 0;
-        for (int r = boxes[i].r0; r <= boxes[i].r1; r++)
-            for (int g = boxes[i].g0; g <= boxes[i].g1; g++)
-            {
-                const uint32_t *row = hist + (r << 10) + (g << 5);
-                for (int b = boxes[i].b0; b <= boxes[i].b1; b++)
-                {
-                    uint32_t c = row[b];
-                    if (!c) continue;
-                    sr += (uint32_t) ((r << 3) | (r >> 2)) * c;
-                    sg += (uint32_t) ((g << 3) | (g >> 2)) * c;
-                    sb += (uint32_t) ((b << 3) | (b >> 2)) * c;
-                    cnt += c;
-                }
-            }
+        for (int k = boxes[i].start; k < boxes[i].end; k++)
+        {
+            uint32_t c = bins[k].c;
+            int r = bins[k].r, g = bins[k].g, b = bins[k].b;
+            sr += (uint32_t) ((r << 3) | (r >> 2)) * c;
+            sg += (uint32_t) ((g << 3) | (g >> 2)) * c;
+            sb += (uint32_t) ((b << 3) | (b >> 2)) * c;
+            cnt += c;
+        }
         if (cnt)
         {
             pal[i][0] = (uint8_t) ((sr + (cnt >> 1)) / cnt);
@@ -576,7 +606,9 @@ static int cr2_median_cut(const uint32_t *hist, uint8_t pal[FOS_PRINT_COLOURS][3
     }
     for (int i = nb; i < FOS_PRINT_COLOURS; i++)
         pal[i][0] = pal[i][1] = pal[i][2] = 0;
+
     fos_port_free(boxes);
+    fos_port_free(bins);
     return nb > 0 ? nb : 1;
 }
 
@@ -597,12 +629,8 @@ static void cr2_sort_palette(const uint8_t pal[FOS_PRINT_COLOURS][3], int npal, 
     }
 }
 
-static uint8_t cr2_nearest(const struct fos_cr2_job *j, int r, int g, int b)
+static uint8_t cr2_nearest_miss(const struct fos_cr2_job *j, int r, int g, int b, int key)
 {
-    int key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
-    uint8_t cached = j->inv[key];
-    if (cached) return cached;
-
     const uint8_t (*pal)[3] = j->print.pal;
     const uint8_t *bg = j->by_green;
     int npal = j->npal;
@@ -647,57 +675,67 @@ static uint8_t cr2_nearest(const struct fos_cr2_job *j, int r, int g, int b)
     return out;
 }
 
+/* Register-carried serpentine Sierra Lite error diffusion (2/4 right in registers,
+ * 1/4 down-left + 1/4 down in nxt row): zero multiplies, 100% error conservation,
+ * and skips solid black portrait letterbox pillars. */
 static void cr2_dither_rows(struct fos_cr2_job *j, int y0, int y1)
 {
     int stride = (FOS_PRINT_W + 2) * 3;
     int16_t *cur = j->err_rows + (y0 & 1) * stride;
     int16_t *nxt = j->err_rows + ((y0 & 1) ^ 1) * stride;
+    uint8_t *inv = j->inv;
+    const uint8_t (*pal)[3] = j->print.pal;
+    int x0 = j->dx0;
+    int x1 = j->dx0 + j->dw;
+    uint8_t blk_idx = inv[0];
+    if (!blk_idx) blk_idx = cr2_nearest_miss(j, 0, 0, 0, 0);
 
     for (int y = y0; y < y1; y++)
     {
-        memset(nxt, 0, (size_t) stride * sizeof(int16_t));
+        memset(nxt + (x0) * 3, 0, (size_t) (j->dw + 2) * 3 * sizeof(int16_t));
         const uint8_t *src = j->rgb + y * FOS_PRINT_W * 3;
         uint8_t *dst = j->print.px + y * FOS_PRINT_W;
+        if (x0 > 0) memset(dst, blk_idx, (size_t) x0);
+        if (x1 < FOS_PRINT_W) memset(dst + x1, blk_idx, (size_t) (FOS_PRINT_W - x1));
+
         int rev = y & 1;
-        int x_start = rev ? (FOS_PRINT_W - 1) : 0;
-        int x_end   = rev ? -1 : FOS_PRINT_W;
+        int x_start = rev ? (x1 - 1) : x0;
+        int x_end   = rev ? (x0 - 1) : x1;
         int x_step  = rev ? -1 : 1;
+        int er_f = 0, eg_f = 0, eb_f = 0;
 
         for (int x = x_start; x != x_end; x += x_step)
         {
-            int16_t *ec = cur + (x + 1) * 3;
-            int r = (int) src[x * 3 + 0] + (ec[0] >> 4);
-            int g = (int) src[x * 3 + 1] + (ec[1] >> 4);
-            int b = (int) src[x * 3 + 2] + (ec[2] >> 4);
-            if (r < 0) r = 0; else if (r > 255) r = 255;
-            if (g < 0) g = 0; else if (g > 255) g = 255;
-            if (b < 0) b = 0; else if (b > 255) b = 255;
+            const int16_t *ec = cur + (x + 1) * 3;
+            int r = (int) src[x * 3 + 0] + ((ec[0] + er_f) >> 2);
+            int g = (int) src[x * 3 + 1] + ((ec[1] + eg_f) >> 2);
+            int b = (int) src[x * 3 + 2] + ((ec[2] + eb_f) >> 2);
+            if ((unsigned) r > 255u) r = r < 0 ? 0 : 255;
+            if ((unsigned) g > 255u) g = g < 0 ? 0 : 255;
+            if ((unsigned) b > 255u) b = b < 0 ? 0 : 255;
 
-            uint8_t idx = cr2_nearest(j, r, g, b);
+            int key = ((r & 0xF8) << 7) | ((g & 0xF8) << 2) | (b >> 3);
+            uint8_t idx = inv[key];
+            if (!idx) idx = cr2_nearest_miss(j, (r & 0xF8) + 4, (g & 0xF8) + 4, (b & 0xF8) + 4, key);
             dst[x] = idx;
 
-            const uint8_t *pc = j->print.pal[idx - 1];
+            const uint8_t *pc = pal[idx - 1];
             int er = r - (int) pc[0];
             int eg = g - (int) pc[1];
             int eb = b - (int) pc[2];
 
-            int16_t *ef  = cur + (x + 1 + x_step) * 3;
+            er_f = er << 1;
+            eg_f = eg << 1;
+            eb_f = eb << 1;
+
             int16_t *enb = nxt + (x + 1 - x_step) * 3;
             int16_t *enc = nxt + (x + 1) * 3;
-            int16_t *enf = nxt + (x + 1 + x_step) * 3;
-
-            ef[0]  = (int16_t) (ef[0]  + er * 7);
-            ef[1]  = (int16_t) (ef[1]  + eg * 7);
-            ef[2]  = (int16_t) (ef[2]  + eb * 7);
-            enb[0] = (int16_t) (enb[0] + er * 3);
-            enb[1] = (int16_t) (enb[1] + eg * 3);
-            enb[2] = (int16_t) (enb[2] + eb * 3);
-            enc[0] = (int16_t) (enc[0] + er * 5);
-            enc[1] = (int16_t) (enc[1] + eg * 5);
-            enc[2] = (int16_t) (enc[2] + eb * 5);
-            enf[0] = (int16_t) (enf[0] + er);
-            enf[1] = (int16_t) (enf[1] + eg);
-            enf[2] = (int16_t) (enf[2] + eb);
+            enb[0] = (int16_t) (enb[0] + er);
+            enb[1] = (int16_t) (enb[1] + eg);
+            enb[2] = (int16_t) (enb[2] + eb);
+            enc[0] = (int16_t) (enc[0] + er);
+            enc[1] = (int16_t) (enc[1] + eg);
+            enc[2] = (int16_t) (enc[2] + eb);
         }
         int16_t *tmp = cur; cur = nxt; nxt = tmp;
     }
@@ -808,7 +846,7 @@ int fos_cr2_job_step(struct fos_cr2_job *j, int max_rows)
 
     if (j->phase == 1)
     {
-        uint32_t *hist = fos_port_alloc(32768 * (int) sizeof(uint32_t));
+        uint16_t *hist = fos_port_alloc(32768 * (int) sizeof(uint16_t));
         j->inv = fos_port_alloc(32768);
         j->err_rows = fos_port_alloc((FOS_PRINT_W + 2) * 3 * 2 * (int) sizeof(int16_t));
         if (!hist || !j->inv || !j->err_rows)
@@ -826,13 +864,18 @@ int fos_cr2_job_step(struct fos_cr2_job *j, int max_rows)
             fos_port_free(j->rgb); j->rgb = 0;
             return 1;
         }
-        memset(hist, 0, 32768 * sizeof(uint32_t));
-        int npix = FOS_PRINT_W * FOS_PRINT_H;
-        for (int i = 0; i < npix; i += 2)
+        memset(hist, 0, 32768 * sizeof(uint16_t));
+        for (int y = 0; y < FOS_PRINT_H; y += 2)
         {
-            const uint8_t *p = j->rgb + i * 3;
-            hist[((p[0] >> 3) << 10) | ((p[1] >> 3) << 5) | (p[2] >> 3)]++;
+            const uint8_t *row = j->rgb + y * FOS_PRINT_W * 3;
+            for (int x = j->dx0; x < j->dx0 + j->dw; x += 2)
+            {
+                const uint8_t *p = row + x * 3;
+                int key = ((p[0] & 0xF8) << 7) | ((p[1] & 0xF8) << 2) | (p[2] >> 3);
+                if (hist[key] < 65535u) hist[key]++;
+            }
         }
+        if (j->dw < FOS_PRINT_W) hist[0] = 64; /* ensure pure black exists for portrait bars */
         j->npal = cr2_median_cut(hist, j->print.pal);
         fos_port_free(hist);
         cr2_sort_palette(j->print.pal, j->npal, j->by_green);

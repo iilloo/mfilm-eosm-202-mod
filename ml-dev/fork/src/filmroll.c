@@ -1001,14 +1001,13 @@ static void palette_fade_to_black(void)
 {
     if (!page_fade)
     {
-        /* 11-step (~18 ms, ~1 LCD frame) anti-tear micro-snap: perceptually instant
-         * with ~9%/step luminance delta to suppress mid-scanout tearing on DIGIC 5. */
-        static const uint8_t snap_in[11] = { 6, 12, 18, 24, 30, 36, 42, 48, 54, 59, 63 };
-        for (int s = 0; s < 11; s++)
+        /* 21-step (~18 ms, ~1 LCD frame) 4.7%/step anti-tear micro-snap: perceptually
+         * instant with the exact same low per-step luminance delta as fade-ON. */
+        for (int p = 3; p <= 63; p += 3)
         {
             if (!DISPLAY_IS_ON || ml_shutdown_requested) return;
-            palette_blend_black(snap_in[s]);
-            if (s < 10) delay_us_20bit(1800u);
+            palette_blend_black(p);
+            if (p < 63) delay_us_20bit(900u);
         }
         return;
     }
@@ -1081,16 +1080,15 @@ static void palette_fade_from_black(void)
 {
     if (!page_fade)
     {
-        static const uint8_t snap_out[10] = { 57, 51, 45, 39, 33, 27, 21, 15, 9, 4 };
-        for (int s = 0; s < 10; s++)
+        for (int p = 60; p >= 3; p -= 3)
         {
             if (!DISPLAY_IS_ON || ml_shutdown_requested)
             {
                 palette_canon();
                 return;
             }
-            palette_blend_black(snap_out[s]);
-            delay_us_20bit(1800u);
+            palette_blend_black(p);
+            delay_us_20bit(900u);
         }
         palette_canon();
         hud_palette_ensure_opaque(0);
@@ -2227,12 +2225,13 @@ void fos_port_present(const uint8_t *rows, int pitch, int y0, int y1)
     }
 }
 
-/* Sub-frame micro-stepped hardware palette ramp: breaks any large single-frame
- * brightness jump into <= 4.7% (fade ON) or <= 9.4% (fade OFF, ~16 ms total)
- * micro-steps so DIGIC 5's single-buffered LCD_Palette never tears mid-scanout. */
+/* Sub-frame micro-stepped hardware palette ramp: always <= 4.7%/step so DIGIC 5's
+ * single-buffered LCD_Palette never shows harsh mid-scanout tearing (fade OFF
+ * completes a full 0..256 snap in ~18 ms = ~1 LCD frame, perceptually instant). */
 static void palette_ramp_ui(int from_k, int to_k)
 {
-    int step = page_fade ? 12 : 24;
+    int step = 12;
+    uint32_t us = page_fade ? 1500u : 850u;
     int cur = from_k;
     while (cur != to_k)
     {
@@ -2242,14 +2241,15 @@ static void palette_ramp_ui(int from_k, int to_k)
         else            { cur -= step; if (cur < to_k) cur = to_k; }
         ui_fade_k = cur;
         palette_ours();
-        if (cur != to_k) delay_us_20bit(1600u);
+        if (cur != to_k) delay_us_20bit(us);
     }
     ui_fade_k = to_k;
 }
 
 static void palette_ramp_photo(int from_k, int to_k)
 {
-    int step = page_fade ? 12 : 24;
+    int step = 12;
+    uint32_t us = page_fade ? 1500u : 850u;
     int cur = from_k;
     while (cur != to_k)
     {
@@ -2259,7 +2259,7 @@ static void palette_ramp_photo(int from_k, int to_k)
         else            { cur -= step; if (cur < to_k) cur = to_k; }
         photo_k = cur;
         palette_ours();
-        if (cur != to_k) delay_us_20bit(1600u);
+        if (cur != to_k) delay_us_20bit(us);
     }
     photo_k = to_k;
 }

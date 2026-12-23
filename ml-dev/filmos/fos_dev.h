@@ -123,6 +123,29 @@ extern uint8_t fos_bmp_head[FOS_BMP_PIXELS];
 int  fos_print_load(const char *path, struct fos_print *p);     /* allocates p->px; 0 on failure */
 int  fos_print_load_cr2_preview(const char *path, struct fos_print *p); /* fast IFD2 preview for undeveloped CR2 */
 int  fos_print_load_cr2_sheet(const char *const *paths, int count, struct fos_print *p); /* contact sheet for undeveloped roll */
+
+/* Incremental chunked CR2 preview loader for zero-lag idle prefetching */
+struct fos_cr2_job {
+    void *f;
+    uint8_t *rowbuf;
+    struct fos_print print;
+    unsigned strip_off;
+    unsigned file_pos;
+    int w, h, orient;
+    int chunk_rows;
+    int dy;
+    int buf_y0, buf_cnt;
+    int prev_dx;
+    int dx0, dw;
+    int roll, frame;
+    int active;
+    uint16_t lut[FOS_PRINT_W];
+};
+int  fos_cr2_job_start(struct fos_cr2_job *j, const char *path, int roll, int frame);
+int  fos_cr2_job_step(struct fos_cr2_job *j, int max_rows); /* 0=more, 1=done, -1=err */
+int  fos_cr2_job_finish(struct fos_cr2_job *j, struct fos_print *out);
+void fos_cr2_job_abort(struct fos_cr2_job *j);
+
 void fos_print_free(struct fos_print *p);
 int  fos_print_thumb(const char *path, uint8_t *thumb);         /* FOS_THUMB_W x FOS_THUMB_H RGB */
 /* the darkroom's files, whole (1) or cut short by a power cut, or not there (0) */

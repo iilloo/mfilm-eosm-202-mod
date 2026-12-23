@@ -1369,7 +1369,7 @@ static int pv_raw_preview;              /* 1 when showing an undeveloped CR2 pre
 static int pv_dirty;                    /* the picture or the overlay changed */
 static struct fos_print pv_sheet_cache; /* RAM cache for the current undeveloped contact sheet */
 static int pv_sheet_roll, pv_sheet_shot;
-#define PV_FRAME_CACHE_N 4
+#define PV_FRAME_CACHE_N 6
 struct pv_frame_slot {
     struct fos_print print;
     int roll, frame;
@@ -1377,8 +1377,13 @@ struct pv_frame_slot {
 };
 static struct pv_frame_slot pv_frame_cache[PV_FRAME_CACHE_N];
 static unsigned pv_frame_lru_seq;
+static struct fos_cr2_job pv_prefetch;
+static int pv_dir = 1;
+static int pv_idle_t;
+static int pv_fade_ms = 180;
 
-#define FADE_MS 180
+#define FADE_MS      180
+#define FLIP_FADE_MS 65
 #define INFO_H  44
 
 /* Looking into a print (a frame developed medium or large has a zoom file,
@@ -1460,6 +1465,7 @@ static void pv_sheet_cache_free(void)
 
 static void pv_frame_cache_free(void)
 {
+    fos_cr2_job_abort(&pv_prefetch);
     for (int i = 0; i < PV_FRAME_CACHE_N; i++)
     {
         if (pv_frame_cache[i].print.px) fos_print_free(&pv_frame_cache[i].print);
@@ -1467,6 +1473,14 @@ static void pv_frame_cache_free(void)
         pv_frame_cache[i].frame = 0;
         pv_frame_cache[i].stamp = 0;
     }
+}
+
+static int pv_frame_cache_has(int roll, int frame)
+{
+    for (int i = 0; i < PV_FRAME_CACHE_N; i++)
+        if (pv_frame_cache[i].print.px && pv_frame_cache[i].roll == roll && pv_frame_cache[i].frame == frame)
+            return 1;
+    return 0;
 }
 
 static int pv_frame_cache_get(int roll, int frame, struct fos_print *dst)
@@ -1552,8 +1566,18 @@ static void pv_load()
                     pv_have = 1;
                     pv_raw_preview = 1;
                 }
+                else if (pv_prefetch.active && pv_prefetch.roll == r->number && pv_prefetch.frame == pv_cur)
+                {
+                    pv_have = fos_cr2_job_finish(&pv_prefetch, &pv_print);
+                    if (pv_have)
+                    {
+                        pv_raw_preview = 1;
+                        pv_frame_cache_put(r->number, pv_cur, &pv_print);
+                    }
+                }
                 else
                 {
+                    fos_cr2_job_abort(&pv_prefetch);
                     pv_have = fos_print_load_cr2_preview(m->cr2, &pv_print);
                     if (pv_have)
                     {
@@ -1639,6 +1663,7 @@ static int first_print(const struct fos_lab_roll *r)
 
 static void pv_open_roll(int i)
 {
+    fos_cr2_job_abort(&pv_prefetch);
     pv_roll = i;
     /* a roll whose sheet isn't there (developing stopped) opens in single-frame view;
      * developed rolls and undeveloped rolls (with virtual CR2 sheet) open on the sheet. */
@@ -1700,8 +1725,10 @@ static void pv_go(int next)
 {
     if (pv_state == PV_OUT) return;
     pv_next = next;
+    pv_fade_ms = (next == NEXT_LOAD) ? FLIP_FADE_MS : FADE_MS;
     pv_state = PV_OUT;
     pv_t = 0;
+    pv_idle_t = 0;
 }
 
 int prints_waiting()
@@ -1756,6 +1783,8 @@ void prints_key(int k)
             if (pv_mode && (k == FK_UP || k == FK_DOWN)) break;
             int to = pv_cur + d;
             if (to < 1 || to > n) break;
+            if (k == FK_LEFT) pv_dir = -1;
+            else if (k == FK_RIGHT) pv_dir = 1;
             pv_cur = to;
             if (pv_mode) pv_go(NEXT_LOAD);
             else pv_dirty = 1;
@@ -1830,24 +1859,29 @@ int prints_update(int dt)
     {
         case PV_WAIT:
             if (!ui_settled()) return 1;
+            pv_fade_ms = FADE_MS;
             pv_load();
             pv_palette(0);
             pv_state = PV_IN;
-            pv_t = fos_port_get(FS_FADE) ? 0 : FADE_MS;
+            pv_t = fos_port_get(FS_FADE) ? 0 : pv_fade_ms;
             pv_info_t = 0;
+            pv_idle_t = 0;
             return 1;
         case PV_IN:
         {
-            int k = fos_port_get(FS_FADE) ? fos_clamp(pv_t * 256 / FADE_MS, 0, 256) : 256;
+            int fms = pv_fade_ms > 0 ? pv_fade_ms : FADE_MS;
+            int k = fos_port_get(FS_FADE) ? fos_clamp(pv_t * 256 / fms, 0, 256) : 256;
             pv_palette(k);
-            if (k >= 256) pv_state = PV_SHOW;
+            if (k >= 256) { pv_state = PV_SHOW; pv_idle_t = 0; }
             return 1;
         }
         case PV_OUT:
+        {
+            int fms = pv_fade_ms > 0 ? pv_fade_ms : FADE_MS;
             if (fos_port_get(FS_FADE))
             {
-                pv_palette(fos_clamp(256 - pv_t * 256 / FADE_MS, 0, 256));
-                if (pv_t < FADE_MS) return 1;
+                pv_palette(fos_clamp(256 - pv_t * 256 / fms, 0, 256));
+                if (pv_t < fms) return 1;
             }
             else
                 pv_palette(0);
@@ -1855,7 +1889,8 @@ int prints_update(int dt)
             {
                 pv_load();
                 pv_state = PV_IN;
-                pv_t = fos_port_get(FS_FADE) ? 0 : FADE_MS;
+                pv_t = fos_port_get(FS_FADE) ? 0 : fms;
+                pv_idle_t = 0;
                 return 1;
             }
             /* back to the film OS's colours, on black */
@@ -1871,12 +1906,45 @@ int prints_update(int dt)
             memset(ui_bg, fos_ix(FC(RAMP_GRAY, 0)), FOS_W * FOS_H);
             pv_back();
             return 1;
+        }
         case PV_SHOW:
             /* the details go after a while on their own */
             if (pv_info && pv_info_t < 3000)
             {
                 pv_info_t += dt;
                 if (pv_info_t >= 3000) { pv_info = 0; pv_note[0] = 0; pv_dirty = 1; ui_damage_all(); }
+            }
+            /* Idle background prefetch of adjacent undeveloped CR2 frames (48 rows/tick) */
+            pv_idle_t += dt;
+            if (pv_mode && pv_raw_preview && pv_roll >= 0 && pv_frames > 1 && pv_idle_t >= 60)
+            {
+                if (pv_prefetch.active)
+                {
+                    int st = fos_cr2_job_step(&pv_prefetch, 48);
+                    if (st == 1)
+                    {
+                        pv_frame_cache_put(pv_prefetch.roll, pv_prefetch.frame, &pv_prefetch.print);
+                        fos_cr2_job_abort(&pv_prefetch);
+                    }
+                    return 1;
+                }
+                else
+                {
+                    const struct fos_lab_roll *r = &rolls[pv_roll];
+                    int cands[2] = { pv_cur + pv_dir, pv_cur - pv_dir };
+                    for (int ci = 0; ci < 2; ci++)
+                    {
+                        int fno = cands[ci];
+                        if (fno < 1 || fno > pv_frames) continue;
+                        if (pv_frame_cache_has(r->number, fno)) continue;
+                        const struct fos_lab_frame *m = pv_meta_for(fno);
+                        if (m && m->cr2[0] && !m->missing && !m->jpeg)
+                        {
+                            if (fos_cr2_job_start(&pv_prefetch, m->cr2, r->number, fno))
+                                return 1;
+                        }
+                    }
+                }
             }
             return 0;
     }
